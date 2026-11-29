@@ -1,4 +1,4 @@
-# index/root_index.yaml
+﻿# index/root_index.yaml
 # 整个适配器仓库的根索引文件。
 # CI/CD 构建脚本会读取此文件，以确定需要处理哪些学校的适配器资源。
 
@@ -1407,6 +1407,10 @@ schools:
     name: "广西科技师范学院"
     initial: "G"
     resource_folder: "GXSTNU"
+  - id: "GZPYP"
+    name: "广州番禺职业技术学院"
+    initial: "G"
+    resource_folder: "GZPYP"
 
   - id: "HUWAI"
     name: "湖南外国语职业学院"
