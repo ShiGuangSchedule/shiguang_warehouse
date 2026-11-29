@@ -1,4 +1,4 @@
-// 广州番禺职业技术学院 (jiaowu.gzpyp.edu.cn) 拾光课程表教务导入适配脚本
+// 广州职业技术大学 (jiaowu.gzpyp.edu.cn) 拾光课程表教务导入适配脚本
 // 教务系统：湖南强智科技（Qiangzhi），上下文路径 /jsxsd/
 // 课表接口：POST /jsxsd/xskb/xskb_list.do  (xnxq01id=学年-学年-学期)
 // 课表结构：#timetable 表格，div.kbcontent 单元格，font[title=教师/周次(节次)/教室]
@@ -247,7 +247,7 @@
 
   // ===================== 作息与学期 =====================
 
-  // 广州番禺职业技术学院上课时间表（官方 2024 公布，13 节；每大节 90 分钟，大节间休息 25 分钟）
+  // 广州职业技术大学（原广州番禺职业技术学院）上课时间表（官方 2024 公布，13 节；每大节 90 分钟，大节间休息 25 分钟）
   const TIME_SLOTS = [
     { number: 1,  startTime: "08:30", endTime: "09:15" },
     { number: 2,  startTime: "09:15", endTime: "10:00" },
@@ -296,7 +296,7 @@
 
   async function runImportFlow() {
     try {
-      const confirmed = await BP.showAlert("提示", "请确保已成功登录广州番禺职业技术学院教务系统（强智 /jsxsd/）。是否开始导入？", "开始");
+      const confirmed = await BP.showAlert("提示", "请确保已成功登录广州职业技术大学教务系统（强智 /jsxsd/）。是否开始导入？", "开始");
       if (!confirmed) return;
 
       const base = location.origin + "/jsxsd/";
