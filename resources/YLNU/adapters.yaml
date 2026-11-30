@@ -1,0 +1,9 @@
+# resources/YLNU/adapters.yaml
+adapters:
+  - adapter_id: "YLNU_01"
+    adapter_name: "伊犁师范大学强智教务"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "ylnu_01.js"
+    import_url: "https://authserver.ylnu.edu.cn/authserver/login?service=https%3A%2F%2Fjwgl.ylnu.edu.cn%2Fjsxsd%2F"
+    maintainer: "RunRunxka"
+    description: "伊犁师范大学强智教务（2020 后版本），支持自动获取学期列表、开学日期与总周数；作息时间在页面可提取时自动导入，否则保留 App 现有设置。"

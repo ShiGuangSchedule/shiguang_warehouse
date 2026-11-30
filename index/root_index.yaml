@@ -1432,3 +1432,8 @@ schools:
     name: "西华师范大学"
     initial: "X"
     resource_folder: "CWNU"
+
+  - id: "YLNU"
+    name: "伊犁师范大学"
+    initial: "Y"
+    resource_folder: "YLNU"
