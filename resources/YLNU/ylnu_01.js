@@ -44,12 +44,33 @@ function parseWeeks(weekStr) {
 }
 
 /**
- * 节次与周次合并去重函数（来自仓库参考案例）
+ * 节次与周次合并去重函数（基于仓库参考案例）
  * @param {Array<Object>} courses 原始解析课程数组
  * @returns {Array<Object>} 合并去重后的课程数组
  */
 function mergeAndDistinctCourses(courses) {
     if (!Array.isArray(courses) || courses.length <= 1) return courses;
+
+    // 强智同一格的两个内容块可能一块带教师、一块不带（其余字段一致）。
+    // 官方合并逻辑的分组键包含 teacher，会把它们当成两门课，因此先按
+    // 「课程名+星期+节次+周次+教室」归并，教师取非空值。
+    const preMerged = new Map();
+    courses.forEach(c => {
+        const key = [
+            c.day || 0, c.name || "",
+            `${c.startSection}-${c.endSection}`,
+            (c.weeks || []).join(","),
+            c.position || ""
+        ].join("|");
+
+        const hit = preMerged.get(key);
+        if (!hit) {
+            preMerged.set(key, { ...c });
+            return;
+        }
+        if (!hit.teacher && c.teacher) hit.teacher = c.teacher;
+    });
+    courses = [...preMerged.values()];
 
     const list = courses.map(c => ({
         ...c,
