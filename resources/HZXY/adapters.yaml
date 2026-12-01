@@ -1,0 +1,8 @@
+adapters:
+  - adapter_id: "HZXY_01"
+    adapter_name: "惠州学院正方教务"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "hzxy_01.js"
+    import_url: "https://jwxt.hzu.edu.cn/jwglxt/xtgl/login_slogin.html"
+    maintainer: "xiangkanbu-afk"
+    description: "惠州学院正方教务系统，登录后点击开始导入；支持选择学年学期、自动获取开学日期与作息时间（作息优先取教务接口返回值，保底作息待实测校准）"
