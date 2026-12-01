@@ -1432,3 +1432,8 @@ schools:
     name: "西华师范大学"
     initial: "X"
     resource_folder: "CWNU"
+
+  - id: "HZXY"
+    name: "惠州学院"
+    initial: "H"
+    resource_folder: "HZXY"
