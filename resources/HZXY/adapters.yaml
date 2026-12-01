@@ -6,3 +6,11 @@ adapters:
     import_url: "https://jwxt.hzu.edu.cn/jwglxt/xtgl/login_slogin.html"
     maintainer: "xiangkanbu-afk"
     description: "惠州学院正方教务系统，登录后点击开始导入；支持选择学年学期、自动获取开学日期与作息时间（作息优先取教务接口返回值，保底作息待实测校准）"
+
+  - adapter_id: "HZXY_02"
+    adapter_name: "惠州学院正方教务（一网通办入口）"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "hzxy_01.js"
+    import_url: "https://ywtb.hzu.edu.cn"
+    maintainer: "xiangkanbu-afk"
+    description: "教务登录页的学生统一身份验证入口在 App 内置浏览器中不可见时用此入口：先在一网通办用统一身份认证（学号）登录，再进入教务系统，然后点击执行导入"
