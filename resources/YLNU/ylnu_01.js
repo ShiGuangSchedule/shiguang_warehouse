@@ -38,8 +38,10 @@ function parseSections(weekStr) {
 /**
  * 解析课表页为课程数组
  *
- * 课表页结构：表头「周/节次 + 星期一~星期日」，
- * 数据行首格为「第一大节」~「第五大节」，其后 7 个 td 依次为周一至周日。
+ * 课表页左侧的「第一大节」等行标题仅用于网页排版，不参与解析；
+ * 数据行含 7 个 td，依次为周一至周日。节次完全依据每门课标注的
+ * [NN-NN节] 小节，不使用左侧大节推算。
+ *
  * 每个 td 内有多个 div.kbcontent，只有一个带 [title="教师"]，即完整课程块，
  * 其余为缩略副本或空块。完整块内若有多位老师接力上课，以长横线分隔多段，
  * 每段各带教师与周次。课程名位于不带 title 的 <font>，其余字段各带 title。
@@ -53,11 +55,6 @@ function parseTimetable(doc) {
 
     const raw = [];
     for (const row of table.querySelectorAll("tr")) {
-        const label = (row.querySelector("th")?.textContent || "").replace(/\s/g, "");
-        const big = label.match(/^第([一二三四五六七八九十]+)大节$/);
-        if (!big) continue;
-
-        const bigIndex = "一二三四五六七八九十".indexOf(big[1]) + 1;
         const cells = row.querySelectorAll("td");
 
         for (let di = 0; di < 7; di++) {
@@ -76,10 +73,9 @@ function parseTimetable(doc) {
                 if (!seg.querySelector('[title="教师"]')) continue;
 
                 const weekText = seg.querySelector('[title="周次(节次)"]')?.textContent.trim() || "";
-                // 节次取段内 [NN-NN节]，缺失时按大节推算（每大节含 2 小节）
-                const section = parseSections(weekText) || [2 * bigIndex - 1, 2 * bigIndex];
+                const section = parseSections(weekText);
                 const name = [...seg.children].find(c => c.tagName === "FONT" && !c.title)?.textContent.trim();
-                if (!name) continue;
+                if (!section || !name) continue;
 
                 raw.push({
                     name,
