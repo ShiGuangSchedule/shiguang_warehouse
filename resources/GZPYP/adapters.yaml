@@ -5,4 +5,4 @@ adapters:
     asset_js_path: "gzpyp.js"
     import_url: "https://jiaowu.gzpyp.edu.cn/jsxsd/"
     maintainer: "HHEENNGG"
-    description: "强智教务(/jsxsd/)。学期与节次模式取自课表查询表单，开学日期/最大周次从教学周历 jxzl_query 实时拉取；课表解析含多表id/行头列/font多别名/节次行号兜底（本校实测），支持单双周、多课程单元格，官方 XJIE 两阶段节次/周次合并，导入13节作息。"
+    description: "强智教务(/jsxsd/)。学期与节次模式取自课表查询表单，开学日期/最大周次从教学周历 jxzl_query 实时拉取；课表解析含多表id/行头列/font多别名，节次仅取节次明文或行头标注（不做行号推断，本校实测），支持单双周、多课程单元格，官方 XJIE 两阶段节次/周次合并，导入13节作息。"
