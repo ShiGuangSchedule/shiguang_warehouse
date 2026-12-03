@@ -171,13 +171,12 @@ function parseTimetableToModel(doc) {
         const cells = Array.from(row.querySelectorAll("td"));
         // 若首列是“节次标签”行头（无课程且文本形如 第1-2节 / 1-2 / 周一），跳过它
         let offset = 0;
-        let headerText = "";
         if (cells.length) {
             const c0 = cells[0];
             const t0 = (c0.textContent || "").trim();
             const hasCourse0 = c0.querySelector(".kbcontent") || c0.querySelector("font[title]");
             const looksLikeHeader = /第.*节|^\d+\s*[-–]\s*\d+\s*节?$|^[一二三四五六日天]$|^周[一二三四五六日天]$/.test(t0);
-            if (!hasCourse0 && t0 && t0.length <= 12 && looksLikeHeader) { offset = 1; headerText = t0; }
+            if (!hasCourse0 && t0 && t0.length <= 12 && looksLikeHeader) { offset = 1; }
         }
 
         cells.forEach((cell, i) => {
@@ -209,13 +208,10 @@ function parseTimetableToModel(doc) {
                     const weekEl = tempDiv.querySelector('font[title="周次(节次)"], font[title="周次"], font[title="节次"]');
                     const weekStr = ((weekEl && weekEl.textContent) || "").trim();
 
-                    let sec = parseSections(weekStr);
-                    let startSection = sec.startSection, endSection = sec.endSection;
-                    if (!startSection && offset === 1) {
-                        // 节次改读该行行头印刷标签（如“第5-6节”），仍为页面明文数据，不做行号推断
-                        const hm = headerText.match(/(\d+)\s*[-–—]\s*(\d+)/);
-                        if (hm) { startSection = +hm[1]; endSection = +hm[2]; }
-                    }
+                    // 节次仅取课程数据内部明文（如 [7-9节]）：强智为大节排版且存在不满大节的课，
+                    // 行头/大节标签不可用于节次匹配（维护者评审意见 7318185929）。
+                    const sec = parseSections(weekStr);
+                    const startSection = sec.startSection, endSection = sec.endSection;
                     const weeks = parseWeeks(weekStr);
 
                     // 与官方案例 XJIE_01 同款接收条件：名称、周次文本、节次均来自页面明文
