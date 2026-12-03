@@ -1408,6 +1408,11 @@ schools:
     initial: "G"
     resource_folder: "GXSTNU"
 
+  - id: "GZPYP"
+    name: "广州职业技术大学"
+    initial: "G"
+    resource_folder: "GZPYP"
+
   - id: "HUWAI"
     name: "湖南外国语职业学院"
     initial: "H"
