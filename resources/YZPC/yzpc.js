@@ -27,6 +27,13 @@ const ORIGIN =
         : "https://jw.yzpc.edu.cn";
 const EAMS_BASE = `${ORIGIN}/eams`;
 
+// 登录入口是「平台登录」→ 统一身份认证（cas.yzpc.edu.cn），与教务系统不同源，
+// 脚本在认证页面上取不到数据，先提示用户把登录走完。
+function isOnAuthPage() {
+    const host = (window.location && window.location.hostname || "").toLowerCase();
+    return host.startsWith("cas.") || host.startsWith("auth.") || host.startsWith("sso.");
+}
+
 const MAX_ATTEMPTS = 4;
 const RETRY_DELAY_MS = 1000;
 const MAX_SUPPORTED_WEEK = 60;
@@ -575,6 +582,16 @@ function applyChongsiOffset(courses, campus, slots) {
 
 async function runImportFlow() {
     try {
+        if (isOnAuthPage()) {
+            await window.shiguangBridgePromise.showAlert(
+                "还未登录教务系统",
+                "当前停留在统一身份认证页面。\n"
+                + "请先输入学号密码完成登录，等页面自动跳回教务系统后，再点「执行导入」。",
+                "知道了"
+            );
+            return;
+        }
+
         const confirmed = await window.shiguangBridgePromise.showAlert(
             "扬州职业技术大学课表导入",
             "导入前请确认已登录教务系统。\n"
