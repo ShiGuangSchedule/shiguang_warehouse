@@ -2,13 +2,10 @@
  * 重庆电力高等专科学校拾光适配脚本。
  * 改编自 16Mu/classTime 的 CQEPCExtractor.kt 与 WeekParser.kt，原作者 piggy-wind。
  * 原始版本：https://github.com/16Mu/classTime/tree/c6cd961/app/src/main/java/com/wind/ggbond/classtime/util
- * 学期选择及正方 v9 接口参考上游 JSEI/jsei_01.js；课程合并参考上游 Wiki。
- * 页面兼容处理参考上游 UJS、JUST 适配。
  *
  * MIT License
  *
  * Copyright (c) 2026 GGBond
- * Copyright (c) 2025 星河欲转
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -54,6 +51,7 @@
         { number: 11, startTime: "19:00", endTime: "19:40" },
         { number: 12, startTime: "19:50", endTime: "20:30" }
     ];
+    const savedParts = [];
 
     // 同一页面可在取消或失败后重新执行，避免重复点击同时写入两份课表。
     if (window.__cqepcImportRunning) {
@@ -310,12 +308,60 @@
         };
     }
 
+    async function promptValidated(title, tip, defaultValue, parse) {
+        // 原生输入框通过全局函数名调用校验；关闭输入框后移除本次回调。
+        const validatorName = "__cqepcValidateInput";
+        window[validatorName] = value => {
+            try {
+                parse(text(value));
+                return false;
+            } catch (error) {
+                return error.message;
+            }
+        };
+        try {
+            const value = await bridge.showPrompt(title, tip, defaultValue, validatorName);
+            return value === null ? null : parse(text(value));
+        } finally {
+            delete window[validatorName];
+        }
+    }
+
+    async function inputCalendar(reason, lastCourseWeek) {
+        const start = await promptValidated("手动填写第一周开始日期",
+            `${reason}\n请输入所选学期第 1 周的起始日期（YYYY-MM-DD）。`, "", value => {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("请输入 YYYY-MM-DD 格式的有效日期。");
+                try {
+                    return parseDate(value);
+                } catch (_) {
+                    throw new Error("请输入真实有效的日期。");
+                }
+            });
+        if (!start) return null;
+        const totalWeeks = await promptValidated("手动填写学期总周数",
+            `课程已排到第 ${lastCourseWeek} 周，本校教学周最多 ${schoolMaxWeeks} 周。`,
+            String(schoolMaxWeeks), value => {
+                const count = Number(value);
+                if (!/^\d+$/.test(value) || !Number.isInteger(count) || count < lastCourseWeek || count > schoolMaxWeeks) {
+                    throw new Error(`请输入 ${lastCourseWeek} 至 ${schoolMaxWeeks} 之间的整数周数。`);
+                }
+                return count;
+            });
+        if (totalWeeks === null) return null;
+        return {
+            semesterStartDate: start.date,
+            semesterTotalWeeks: totalWeeks,
+            firstDayOfWeek: new Date(start.timestamp).getUTCDay() || 7
+        };
+    }
+
     async function save(method, value, label) {
         try {
             if (await bridge[method](JSON.stringify(value)) !== true) throw new Error("保存未成功");
         } catch (_) {
             throw new Error(`${label}保存失败，请重试本次导入。`);
         }
+        savedParts.push(label);
     }
 
     try {
@@ -330,17 +376,24 @@
         native.showToast("正在获取所选学期的课程和校历…");
         const [data, calendar] = await Promise.all([
             request(api.courses, "课程", { ...term, kzlx: "ck", xsdm: "", kclbdm: "" }),
-            request(api.calendar, "校历", term)
+            request(api.calendar, "校历", term).then(parseCalendar)
+                .then(config => ({ config }), error => ({ error: error.message }))
         ]);
-        const config = parseCalendar(calendar);
-        const firstDay = Number(data?.qsxqj);
-        if (Number.isInteger(firstDay) && firstDay >= 1 && firstDay <= 7) config.firstDayOfWeek = firstDay;
         const { rows, unscheduled } = collectCourseRows(data);
-        const courses = parseCourses(rows, config.semesterTotalWeeks);
+        const courses = parseCourses(rows, schoolMaxWeeks);
         if (!courses.length) {
             throw new Error(unscheduled ? `所选学期仅有 ${unscheduled} 条未排定星期、节次的实践课，请在应用中手动添加。` :
                 "所选学期没有可导入的课程。");
         }
+        let lastCourseWeek = 1;
+        for (const course of courses) lastCourseWeek = Math.max(lastCourseWeek, ...course.weeks);
+        let config = calendar.config;
+        if (!config || config.semesterTotalWeeks < lastCourseWeek) {
+            config = await inputCalendar(calendar.error || "校历总周数少于课程的上课周次。", lastCourseWeek);
+            if (!config) return;
+        }
+        const firstDay = Number(data.qsxqj);
+        if (Number.isInteger(firstDay) && firstDay >= 1 && firstDay <= 7) config.firstDayOfWeek = firstDay;
         if (unscheduled && !await bridge.showAlert("集中实践课未排定时间",
             `${unscheduled} 条实践课没有完整的星期、节次，需在应用中手动添加。继续导入其余已排课程？`, "继续导入")) return;
         const imported = mergeCourses(courses);
@@ -354,7 +407,11 @@
         native.showToast(`导入成功，共 ${imported.length} 条排课记录，${config.semesterTotalWeeks} 周。`);
         native.notifyTaskCompletion();
     } catch (error) {
-        native.showToast(`导入失败：${error.message}`);
+        if (savedParts.length) {
+            await bridge.showAlert("导入未完成", `${savedParts.join("、")}已保存。\n${error.message}`, "知道了");
+        } else {
+            native.showToast(`导入失败：${error.message}`);
+        }
     } finally {
         delete window.__cqepcImportRunning;
     }
