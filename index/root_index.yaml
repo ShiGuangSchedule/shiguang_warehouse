@@ -1447,3 +1447,8 @@ schools:
     name: "伊犁师范大学"
     initial: "Y"
     resource_folder: "YLNU"
+
+  - id: "YZPC"
+    name: "扬州职业技术大学"
+    initial: "Y"
+    resource_folder: "YZPC"
