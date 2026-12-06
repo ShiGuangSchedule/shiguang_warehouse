@@ -5,4 +5,4 @@ adapters:
     asset_js_path: "cqepc.js"
     import_url: "https://auth.cqepc.edu.cn/cas/login?service=http%3A%2F%2Fjwxt.cqepc.edu.cn%2Fjwglxt%2Fkbcx%2Fxskbcx_cxXskbcxIndex.html%3Fgnmkdm%3DN2151%26layout%3Ddefault"
     maintainer: "16Mu"
-    description: "正方教务系统。统一身份认证后进入课表，选择学年学期并导入。"
+    description: "正方教务系统。统一身份认证后选择学期，导入课程、校历和本校作息。"
