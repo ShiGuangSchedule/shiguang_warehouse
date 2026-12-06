@@ -1073,10 +1073,10 @@ schools:
     initial: "H"
     resource_folder: "HPU"
 
-  - id: "CQEPC"
+  - id: "CQHT"
     name: "重庆航天职业技术学院"
     initial: "C"
-    resource_folder: "CQEPC"
+    resource_folder: "CQHT"
 
   - id: "CQEPC_EDU_CN"
     name: "重庆电力高等专科学校"
