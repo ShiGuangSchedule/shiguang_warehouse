@@ -97,7 +97,7 @@
         }
     }
 
-    function readOptions(page, selector, pattern, allowHidden) {
+    function readOptions(page, selector, pattern) {
         const element = page.querySelector(selector);
         const options = [];
         if (!element) return options;
@@ -108,7 +108,7 @@
             }
         }
         // 旧版页面可能把当前学期存为隐藏字段，仍保留这个可用入口。
-        if (allowHidden && !options.length && !element.options && pattern.test(text(element.value))) {
+        if (!options.length && !element.options && pattern.test(text(element.value))) {
             options.push({ value: text(element.value), label: text(element.value), selected: true });
         }
         return options;
@@ -123,38 +123,25 @@
         return options[index];
     }
 
-    function readSemesterOptions(page, allowHidden = false) {
+    function readSemesterOptions(page) {
         return {
-            years: readOptions(page, "#xnm", /^\d{4}$/, allowHidden),
-            semesters: readOptions(page, "#xqm", /^\d+$/, allowHidden),
-            combined: readOptions(page, "#xnxqid", /^\d{4}-\d+$/, allowHidden)
+            years: readOptions(page, "#xnm", /^\d{4}$/),
+            semesters: readOptions(page, "#xqm", /^\d+$/),
+            combined: readOptions(page, "#xnxqid", /^\d{4}-\d+$/)
         };
     }
 
     async function selectSemester() {
-        // 当前课表页已有学期下拉列表时直接复用；只有隐藏值或缺少列表时才重新请求。
-        let options = readSemesterOptions(document);
-        if (!(options.years.length && options.semesters.length) && !options.combined.length) {
-            const html = await request(api.index, "学年学期列表");
-            const page = new DOMParser().parseFromString(html, "text/html");
-            options = readSemesterOptions(page, true);
-        }
-        function preferCurrent(options, value) {
-            if (options.find(option => option.value === value)) {
-                for (const option of options) option.selected = option.value === value;
-            }
-        }
-        const { years, semesters, combined } = options;
-        // 保留完整列表，同时采用用户已在课表页选中的学期作为默认值。
-        preferCurrent(years, text(document.querySelector("#xnm")?.value));
-        preferCurrent(semesters, text(document.querySelector("#xqm")?.value));
+        // 学期选项和默认值均来自本次请求的响应，不读取当前页面。
+        const html = await request(api.index, "学年学期列表");
+        const page = new DOMParser().parseFromString(html, "text/html");
+        const { years, semesters, combined } = readSemesterOptions(page);
         if (years.length && semesters.length) {
             const year = await choose("选择学年", years);
             if (!year) return null;
             const semester = await choose("选择学期", semesters);
             return semester ? { xnm: year.value, xqm: semester.value } : null;
         }
-        preferCurrent(combined, text(document.querySelector("#xnxqid")?.value));
         if (!combined.length) throw new Error("未读到学年学期列表，请确认已登录教务系统后重试。");
         const term = await choose("选择学年学期", combined);
         if (!term) return null;
