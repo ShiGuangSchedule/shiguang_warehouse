@@ -1,5 +1,5 @@
 adapters:
-  - adapter_id: "CQEPC_EDU_CN_01"
+  - adapter_id: "CQEPC"
     adapter_name: "重庆电力高等专科学校教务"
     category: "BACHELOR_AND_ASSOCIATE"
     asset_js_path: "cqepc.js"

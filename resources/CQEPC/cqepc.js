@@ -80,7 +80,7 @@
         });
     }
 
-    function readOptions(page, selector, pattern) {
+    function readOptions(page, selector, pattern, allowHidden) {
         const element = page.querySelector(selector);
         const options = [];
         if (!element) return options;
@@ -91,7 +91,7 @@
             }
         }
         // 旧版页面可能把当前学期存为隐藏字段，仍保留这个可用入口。
-        if (!options.length && !element.options && pattern.test(text(element.value))) {
+        if (allowHidden && !options.length && !element.options && pattern.test(text(element.value))) {
             options.push({ value: text(element.value), label: text(element.value), selected: true });
         }
         return options;
@@ -102,20 +102,33 @@
         const index = await bridge.showSingleSelection(
             title, JSON.stringify(options.map(option => option.label)), Math.max(0, selected)
         );
-        if (index === null || index === -1) return null;
-        if (!Number.isInteger(index) || !options[index]) throw new Error("选择结果无效，请重新导入。");
+        if (index === null) return null;
         return options[index];
     }
 
-    async function selectSemester(page) {
+    function readSemesterOptions(page, allowHidden = false) {
+        return {
+            years: readOptions(page, "#xnm", /^\d{4}$/, allowHidden),
+            semesters: readOptions(page, "#xqm", /^\d+$/, allowHidden),
+            combined: readOptions(page, "#xnxqid", /^\d{4}-\d+$/, allowHidden)
+        };
+    }
+
+    async function selectSemester() {
+        // 当前课表页已有学期下拉列表时直接复用；只有隐藏值或缺少列表时才重新请求。
+        let options = readSemesterOptions(document);
+        if (!(options.years.length && options.semesters.length) && !options.combined.length) {
+            const html = await request(api.index, "学年学期列表");
+            const page = new DOMParser().parseFromString(html, "text/html");
+            options = readSemesterOptions(page, true);
+        }
         function preferCurrent(options, value) {
             if (options.find(option => option.value === value)) {
                 for (const option of options) option.selected = option.value === value;
             }
         }
-        const years = readOptions(page, "#xnm", /^\d{4}$/);
-        const semesters = readOptions(page, "#xqm", /^\d+$/);
-        // 从索引页取完整列表，同时保留用户已在课表页选中的学期作为默认值。
+        const { years, semesters, combined } = options;
+        // 保留完整列表，同时采用用户已在课表页选中的学期作为默认值。
         preferCurrent(years, text(document.querySelector("#xnm")?.value));
         preferCurrent(semesters, text(document.querySelector("#xqm")?.value));
         if (years.length && semesters.length) {
@@ -124,7 +137,6 @@
             const semester = await choose("选择学期", semesters);
             return semester ? { xnm: year.value, xqm: semester.value } : null;
         }
-        const combined = readOptions(page, "#xnxqid", /^\d{4}-\d+$/);
         preferCurrent(combined, text(document.querySelector("#xnxqid")?.value));
         if (!combined.length) throw new Error("未读到学年学期列表，请确认已登录教务系统后重试。");
         const term = await choose("选择学年学期", combined);
@@ -174,20 +186,24 @@
             throw new Error("未获取到课表数据，请确认已登录教务系统。");
         }
         const rows = [...data.kbList];
-        let unscheduled = 0;
+        const practices = [];
         if (data.sjkList != null && !Array.isArray(data.sjkList)) {
             throw new Error("教务实践课数据格式无效，未导入。");
         }
         for (const item of data.sjkList || []) {
             if (!item || typeof item !== "object") throw new Error("教务实践课数据无效，未导入。");
-            // 与主课表字段一致的已排课程才可转换；缺少排课信息时提示，不猜测字段含义。
+            // 本校集中实践按周安排，具体节次由老师另行通知；逐条提醒，不生成课表时段。
             if (!text(item.xqj) || !text(item.jcs) || !text(item.zcd)) {
-                unscheduled++;
+                practices.push({
+                    name: text(item.kcmc) || "未命名实践课程",
+                    teacher: text(item.jsxm) || text(item.xm),
+                    weeks: text(item.qsjsz) || text(item.zcd)
+                });
                 continue;
             }
             rows.push(item);
         }
-        return { rows, unscheduled };
+        return { rows, practices };
     }
 
     function parseCourses(rows, totalWeeks) {
@@ -205,7 +221,6 @@
             const weeks = parseWeeks(String(item.zcd || ""), totalWeeks);
 
             if (!name || !Number.isInteger(day) || day < 1 || day > 7 ||
-                !Number.isSafeInteger(startSection) || !Number.isSafeInteger(endSection) ||
                 startSection < 1 || endSection < startSection || endSection > timeSlots.length || !weeks.length) {
                 throw new Error(`第 ${index + 1} 条课程的名称、星期、节次或周次无效，未导入。`);
             }
@@ -278,7 +293,8 @@
 
     function parseCalendar(rows) {
         if (!Array.isArray(rows) || !rows.length) throw new Error("所选学期尚无校历，未导入。");
-        const weeks = new Map();
+        let first = null;
+        let totalWeeks = 0;
         for (const row of rows) {
             if (!row || typeof row !== "object") throw new Error("校历数据无效，未导入。");
             const match = (text(row.zs) || text(row.zsmc)).normalize("NFKC").match(/^第?(\d+)周?$/);
@@ -287,23 +303,19 @@
             // 第 0 周为开学准备周，不计入教学周数。
             if (week === 0) continue;
             if (!Number.isSafeInteger(week)) throw new Error("校历周次无效，未导入。");
-            const start = parseDate(row.rq || row.zcrq || row.ksrq);
-            if (weeks.has(week) && weeks.get(week).date !== start.date) {
-                throw new Error("校历同一周存在不同起始日期，未导入。");
+            totalWeeks = Math.max(totalWeeks, week);
+            // 只需第 1 周日期；其余周用于确定总周数，不要求提供日期。
+            if (week === 1) {
+                const start = parseDate(row.rq || row.zcrq || row.ksrq);
+                if (first && first.date !== start.date) throw new Error("校历第 1 周存在不同起始日期，未导入。");
+                first = start;
             }
-            weeks.set(week, start);
         }
-        const first = weeks.get(1);
         if (!first) throw new Error("所选学期校历缺少第 1 周，未导入。");
-        for (const [week, start] of weeks) {
-            if (start.timestamp !== first.timestamp + (week - 1) * 7 * 86400000) {
-                throw new Error("校历周次与日期不一致，未导入。");
-            }
-        }
         return {
             semesterStartDate: first.date,
             // 从所选学期校历读取周数，以本校教学周上限为界，保留没有排课的教学周。
-            semesterTotalWeeks: Math.min(schoolMaxWeeks, Math.max(...weeks.keys())),
+            semesterTotalWeeks: Math.min(schoolMaxWeeks, totalWeeks),
             firstDayOfWeek: new Date(first.timestamp).getUTCDay() || 7
         };
     }
@@ -342,7 +354,7 @@
             `课程已排到第 ${lastCourseWeek} 周，本校教学周最多 ${schoolMaxWeeks} 周。`,
             String(schoolMaxWeeks), value => {
                 const count = Number(value);
-                if (!/^\d+$/.test(value) || !Number.isInteger(count) || count < lastCourseWeek || count > schoolMaxWeeks) {
+                if (!/^\d+$/.test(value) || count < lastCourseWeek || count > schoolMaxWeeks) {
                     throw new Error(`请输入 ${lastCourseWeek} 至 ${schoolMaxWeeks} 之间的整数周数。`);
                 }
                 return count;
@@ -357,9 +369,9 @@
 
     async function save(method, value, label) {
         try {
-            if (await bridge[method](JSON.stringify(value)) !== true) throw new Error("保存未成功");
-        } catch (_) {
-            throw new Error(`${label}保存失败，请重试本次导入。`);
+            await bridge[method](JSON.stringify(value));
+        } catch (error) {
+            throw new Error(`${label}保存失败：${error.message}`);
         }
         savedParts.push(label);
     }
@@ -369,24 +381,29 @@
             throw new Error("请先登录重庆电力高等专科学校教务系统，进入课表页面后再导入。");
         }
 
-        const html = await request(api.index, "学年学期列表");
-        const page = new DOMParser().parseFromString(html, "text/html");
-        const term = await selectSemester(page);
+        const term = await selectSemester();
         if (!term) return;
         native.showToast("正在获取所选学期的课程和校历…");
-        const [data, calendar] = await Promise.all([
-            request(api.courses, "课程", { ...term, kzlx: "ck", xsdm: "", kclbdm: "" }),
-            request(api.calendar, "校历", term).then(parseCalendar)
-                .then(config => ({ config }), error => ({ error: error.message }))
-        ]);
-        const { rows, unscheduled } = collectCourseRows(data);
+        const courseTask = request(api.courses, "课程", { ...term, kzlx: "ck", xsdm: "", kclbdm: "" });
+        const calendarTask = request(api.calendar, "校历", term).then(parseCalendar)
+            .then(config => ({ config }), error => ({ error: error.message }));
+        const data = await courseTask;
+        const { rows, practices } = collectCourseRows(data);
         const courses = parseCourses(rows, schoolMaxWeeks);
-        if (!courses.length) {
-            throw new Error(unscheduled ? `所选学期仅有 ${unscheduled} 条未排定星期、节次的实践课，请在应用中手动添加。` :
-                "所选学期没有可导入的课程。");
+        if (practices.length) {
+            const details = practices.map((item, index) =>
+                `${index + 1}. ${item.name}${item.teacher ? ` · ${item.teacher}` : ""} · ${item.weeks ? `周次：${item.weeks}` : "周次未注明"}`
+            ).join("\n");
+            const message = `${details}\n\n具体上课时间由老师另行安排，本次仅作提醒。` +
+                (courses.length ? "" : "\n所选学期没有固定节次的课程可导入。");
+            if (!await bridge.showAlert("实践课程提醒", message, courses.length ? "继续导入" : "知道了") ||
+                !courses.length) return;
         }
+        if (!courses.length) throw new Error("所选学期没有可导入的课程。");
         let lastCourseWeek = 1;
         for (const course of courses) lastCourseWeek = Math.max(lastCourseWeek, ...course.weeks);
+        // 读取课程与展示实践提醒期间，校历请求同时进行；保存前再汇合。
+        const calendar = await calendarTask;
         let config = calendar.config;
         if (!config || config.semesterTotalWeeks < lastCourseWeek) {
             config = await inputCalendar(calendar.error || "校历总周数少于课程的上课周次。", lastCourseWeek);
@@ -394,8 +411,6 @@
         }
         const firstDay = Number(data.qsxqj);
         if (Number.isInteger(firstDay) && firstDay >= 1 && firstDay <= 7) config.firstDayOfWeek = firstDay;
-        if (unscheduled && !await bridge.showAlert("集中实践课未排定时间",
-            `${unscheduled} 条实践课没有完整的星期、节次，需在应用中手动添加。继续导入其余已排课程？`, "继续导入")) return;
         const imported = mergeCourses(courses);
         config.defaultClassDuration = 40;
         config.defaultBreakDuration = 10;
