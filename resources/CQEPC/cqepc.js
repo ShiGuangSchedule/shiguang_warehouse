@@ -52,6 +52,7 @@
         { number: 12, startTime: "19:50", endTime: "20:30" }
     ];
     const savedParts = [];
+    const pendingRequests = new Map();
 
     // 同一页面可在取消或失败后重新执行，避免重复点击同时写入两份课表。
     if (window.__cqepcImportRunning) {
@@ -61,23 +62,39 @@
     window.__cqepcImportRunning = true;
 
     async function request(path, label, params) {
-        const options = { credentials: "include" };
-        if (params) {
-            options.method = "POST";
-            options.headers = {
-                "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-                "X-Requested-With": "XMLHttpRequest"
-            };
-            options.body = new URLSearchParams(params).toString();
+        const controller = new AbortController();
+        let timedOut = false;
+        const timer = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, 20000);
+        pendingRequests.set(controller, timer);
+        try {
+            const options = { credentials: "include", signal: controller.signal };
+            if (params) {
+                options.method = "POST";
+                options.headers = {
+                    "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                    "X-Requested-With": "XMLHttpRequest"
+                };
+                options.body = new URLSearchParams(params).toString();
+            }
+            const response = await fetch(path, options).catch(() => {
+                throw new Error(`${label}请求失败，请检查网络后重试。`);
+            });
+            if (!response.ok) throw new Error(`${label}请求失败（HTTP ${response.status}）。`);
+            // 等到正文读完再清理计时器，避免收到响应头后仍无限等待。
+            if (!params) return await response.text();
+            return await response.json().catch(() => {
+                throw new Error(`${label}未返回有效数据，请确认登录状态后重试。`);
+            });
+        } catch (error) {
+            if (timedOut) throw new Error(`${label}请求超时（20 秒），请检查网络后重试。`);
+            throw error;
+        } finally {
+            clearTimeout(timer);
+            pendingRequests.delete(controller);
         }
-        const response = await fetch(path, options).catch(() => {
-            throw new Error(`${label}请求失败，请检查网络后重试。`);
-        });
-        if (!response.ok) throw new Error(`${label}请求失败（HTTP ${response.status}）。`);
-        if (!params) return response.text();
-        return response.json().catch(() => {
-            throw new Error(`${label}未返回有效数据，请确认登录状态后重试。`);
-        });
     }
 
     function readOptions(page, selector, pattern, allowHidden) {
@@ -192,16 +209,18 @@
         }
         for (const item of data.sjkList || []) {
             if (!item || typeof item !== "object") throw new Error("教务实践课数据无效，未导入。");
+            // 实践课使用自己的教师、周次字段，统一后再校验排课及合并。
+            const row = { ...item, xm: text(item.jsxm) || text(item.xm), zcd: text(item.qsjsz) || text(item.zcd) };
             // 本校集中实践按周安排，具体节次由老师另行通知；逐条提醒，不生成课表时段。
-            if (!text(item.xqj) || !text(item.jcs) || !text(item.zcd)) {
+            if (!text(row.xqj) || !text(row.jcs) || !row.zcd) {
                 practices.push({
-                    name: text(item.kcmc) || "未命名实践课程",
-                    teacher: text(item.jsxm) || text(item.xm),
-                    weeks: text(item.qsjsz) || text(item.zcd)
+                    name: text(row.kcmc) || "未命名实践课程",
+                    teacher: row.xm,
+                    weeks: row.zcd
                 });
                 continue;
             }
-            rows.push(item);
+            rows.push(row);
         }
         return { rows, practices };
     }
@@ -394,7 +413,7 @@
             const details = practices.map((item, index) =>
                 `${index + 1}. ${item.name}${item.teacher ? ` · ${item.teacher}` : ""} · ${item.weeks ? `周次：${item.weeks}` : "周次未注明"}`
             ).join("\n");
-            const message = `${details}\n\n具体上课时间由老师另行安排，本次仅作提醒。` +
+            const message = `${details}\n\n以上实践课程尚未提供具体节次信息，本次仅作提醒，不导入课表。请在实训周按老师届时的安排上课。` +
                 (courses.length ? "" : "\n所选学期没有固定节次的课程可导入。");
             if (!await bridge.showAlert("实践课程提醒", message, courses.length ? "继续导入" : "知道了") ||
                 !courses.length) return;
@@ -428,6 +447,12 @@
             native.showToast(`导入失败：${error.message}`);
         }
     } finally {
+        // 取消或课程失败时，结束仍在等待的校历请求及其计时器。
+        for (const [controller, timer] of pendingRequests) {
+            clearTimeout(timer);
+            controller.abort();
+        }
+        pendingRequests.clear();
         delete window.__cqepcImportRunning;
     }
 })();
