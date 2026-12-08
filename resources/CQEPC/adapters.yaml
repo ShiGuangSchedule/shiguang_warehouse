@@ -1,0 +1,8 @@
+adapters:
+  - adapter_id: "CQEPC"
+    adapter_name: "重庆电力高等专科学校"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "cqepc.js"
+    import_url: "https://auth.cqepc.edu.cn/cas/login?service=http%3A%2F%2Fjwxt.cqepc.edu.cn%2Fjwglxt%2Fkbcx%2Fxskbcx_cxXskbcxIndex.html%3Fgnmkdm%3DN2151%26layout%3Ddefault"
+    maintainer: "16Mu"
+    description: "重庆电力高等专科学校正方教务。通过统一身份认证登录后进入个人课表，再点击开始导入。"
