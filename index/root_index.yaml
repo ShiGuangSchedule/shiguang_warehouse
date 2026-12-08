@@ -1078,6 +1078,11 @@ schools:
     initial: "C"
     resource_folder: "CQHT"
 
+  - id: "CQEPC"
+    name: "重庆电力高等专科学校"
+    initial: "C"
+    resource_folder: "CQEPC"
+
   - id: "BTBU"
     name: "北京工商大学"
     initial: "B"
