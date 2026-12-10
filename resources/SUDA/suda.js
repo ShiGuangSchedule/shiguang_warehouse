@@ -1,7 +1,7 @@
 // 苏州大学(suda.edu.cn)拾光课程表适配脚本
-// Author：BernardYan2357
+// Author：herdClouds
 
-// ========================== 作息时间表 ==========================
+// 作息时间表
 
 const TimeSlots = [
     { number: 1,  startTime: "08:00", endTime: "08:45" },
@@ -18,7 +18,7 @@ const TimeSlots = [
     { number: 12, startTime: "20:20", endTime: "21:05" }
 ];
 
-// ========================== 解析函数 ==========================
+// 解析函数
 
 /**
  * 解析时间行，提取星期、节次、周次
@@ -87,7 +87,7 @@ function parseCourseTable(table) {
             weeks: parsed.weeks
         });
     }
-    // 去重 → 合并相邻节次
+    // 调用去重和合并函数
     return mergeAdjacentSections(deduplicateCourses(courses));
 }
 
@@ -105,9 +105,7 @@ function deduplicateCourses(list) {
 }
 
 /**
- * 合并同一课程相邻/连续的节次
- * 例如: 电工学（二）周一 第2节 + 第3,4,5节 → startSection=2, endSection=5
- * 不同 weeks 不合并（如单双周保持独立）
+ * 合并同一课程相邻/连续的节次，不同 weeks 不合并（如单双周保持独立）
  */
 function mergeAdjacentSections(list) {
     const groupMap = new Map();
@@ -137,13 +135,13 @@ function mergeAdjacentSections(list) {
 /**
  * 检测学期开始日期
  * 读取 select#xqd（学期1/2）和 select#xnd（学年如"2025-2026"）
- * @param {Document} [doc=document] - 课表所在的 document（可能来自 iframe）
+ * @param {Document} [doc=document] - 课表所在的 document
  */
 function detectSemesterStartDate(doc) {
     try {
         doc = doc || document;
-        const xqdSelect = doc.querySelector('select#xqd');
-        const xndSelect = doc.querySelector('select#xnd');
+        const xqdSelect = /** @type {HTMLSelectElement|null} */ (doc.querySelector('select#xqd'));
+        const xndSelect = /** @type {HTMLSelectElement|null} */ (doc.querySelector('select#xnd'));
         if (!xqdSelect) return null;
         const semester = parseInt(xqdSelect.value, 10);
         let startYear = new Date().getFullYear();
@@ -151,8 +149,8 @@ function detectSemesterStartDate(doc) {
             const m = xndSelect.value.match(/(\d{4})/);
             if (m) startYear = parseInt(m[1], 10);
         }
-        if (semester === 1) return `${startYear}-09-01`;
-        if (semester === 2) return `${startYear + 1}-03-02`;
+        if (semester === 1) return `${startYear}-09-07`;
+        if (semester === 2) return `${startYear + 1}-02-22`;
         return null;
     } catch (e) {
         console.warn("检测学期开始日期失败:", e);
@@ -161,28 +159,28 @@ function detectSemesterStartDate(doc) {
 }
 
 /**
- * 查找课表 table，兼容直接打开课表页和通过 iframe 嵌套的情况
+ * 查找课表 table
  * @returns {HTMLTableElement|null}
  */
 function findScheduleTable() {
     const selector = 'table#Table1.schedule';
     // 1. 先在当前文档查找
-    let table = document.querySelector(selector);
+    let table = /** @type {HTMLTableElement|null} */ (document.querySelector(selector));
     if (table) return table;
-    // 2. 遍历 iframe 查找（同源才能访问）
+    // 2. 遍历 iframe 查找
     const iframes = document.querySelectorAll('iframe');
     for (const iframe of iframes) {
         try {
             const doc = iframe.contentDocument || iframe.contentWindow?.document;
             if (!doc) continue;
-            table = doc.querySelector(selector);
+            table = /** @type {HTMLTableElement|null} */ (doc.querySelector(selector));
             if (table) return table;
             // 再查一层嵌套 iframe
             for (const inner of doc.querySelectorAll('iframe')) {
                 try {
                     const innerDoc = inner.contentDocument || inner.contentWindow?.document;
                     if (!innerDoc) continue;
-                    table = innerDoc.querySelector(selector);
+                    table = /** @type {HTMLTableElement|null} */ (innerDoc.querySelector(selector));
                     if (table) return table;
                 } catch (_) { /* 跨域忽略 */ }
             }
@@ -191,7 +189,7 @@ function findScheduleTable() {
     return null;
 }
 
-// ========================== 主流程 ==========================
+// 主流程
 
 async function runImportFlow() {
     // 1. 开始提示
@@ -224,7 +222,7 @@ async function runImportFlow() {
     // 5. 保存作息时间
     window.shiguangBridge.showToast(`正在导入 ${TimeSlots.length} 个时间段...`);
     await window.shiguangBridgePromise.savePresetTimeSlots(JSON.stringify(TimeSlots));
-    // 6. 保存配置（select 在课表同一文档中，用 ownerDocument 确保 iframe 场景正确）
+    // 6. 保存配置
     const semesterStartDate = detectSemesterStartDate(table.ownerDocument);
     const config = {
         semesterStartDate: semesterStartDate,
@@ -233,8 +231,11 @@ async function runImportFlow() {
     };
     await window.shiguangBridgePromise.saveCourseConfig(JSON.stringify(config));
     // 7. 完成
-    window.shiguangBridge.showToast(`课程导入成功，共导入 ${courses.length} 条课程！`);
+    window.shiguangBridge.showToast(`课程导入成功，共导入 ${courses.length} 条课程。`);
     window.shiguangBridge.notifyTaskCompletion();
 }
 
-runImportFlow();
+runImportFlow().catch((e) => {
+    console.error("[苏大课表导入] 流程中断:", e);
+    window.shiguangBridge.showToast(`导入失败：${e && e.message ? e.message : e}`);
+});
