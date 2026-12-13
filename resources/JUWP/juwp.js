@@ -10,41 +10,48 @@ const URL_COURSE   = `${BASE_URL}/jsxsd/xskb/xskb_list.do`; // 课表查询
 // 工具函数
 
 /**
- * 解析周次字符串，支持区间、逗号/顿号分隔及单双周标记
+ * 解析周次字符串，按逗号/顿号分段支持区间与单双周标记
+ * 例：1-12周 / 1-16周(单) / 1-8(单),9-16(双) / 1-4,5-12(单)
  * @param {string} weekStr
  * @returns {number[]}
  */
 function parseWeeks(weekStr) {
+    if (!weekStr) return [];
+
+    const cleaned = String(weekStr)
+        .replace(/第/g, '')
+        .replace(/周/g, '');
+    const segments = cleaned.split(/[,，、;；]/);
     const weeks = [];
-    if (!weekStr) return weeks;
+    const segRegex = /(\d+)(?:\s*[-~]\s*(\d+))?\s*(?:[（(]?\s*([单双])\s*[)）]?)?/g;
 
-    const raw = String(weekStr);
-    const isOddOnly = /单/.test(raw);
-    const isEvenOnly = /双/.test(raw);
-    const pureWeekData = raw.split('(')[0].replace(/[^\d,\-、]/g, '');
+    for (const seg of segments) {
+        const s = seg.trim();
+        if (!s) continue;
 
-    pureWeekData.split(/[,，、]/).forEach(seg => {
-        seg = seg.trim();
-        if (!seg) return;
-        if (seg.includes('-')) {
-            const parts = seg.split('-').map(Number);
-            const s = parts[0];
-            const e = parts[1];
-            if (!isNaN(s) && !isNaN(e)) {
-                for (let i = Math.min(s, e); i <= Math.max(s, e); i++) {
-                    if (i > 0) weeks.push(i);
-                }
+        segRegex.lastIndex = 0;
+        let m;
+        while ((m = segRegex.exec(s)) !== null) {
+            if (m[0] === '') {
+                segRegex.lastIndex++;
+                continue;
             }
-        } else {
-            const w = parseInt(seg, 10);
-            if (!isNaN(w) && w > 0) weeks.push(w);
-        }
-    });
+            const a = parseInt(m[1], 10);
+            const b = m[2] ? parseInt(m[2], 10) : a;
+            const flag = m[3] || '';
+            const start = Math.min(a, b);
+            const end = Math.max(a, b);
 
-    const unique = [...new Set(weeks)].sort((a, b) => a - b);
-    if (isOddOnly && !isEvenOnly) return unique.filter(w => w % 2 === 1);
-    if (isEvenOnly && !isOddOnly) return unique.filter(w => w % 2 === 0);
-    return unique;
+            for (let w = start; w <= end; w++) {
+                if (w <= 0) continue;
+                if (flag === '单' && w % 2 === 0) continue;
+                if (flag === '双' && w % 2 !== 0) continue;
+                weeks.push(w);
+            }
+        }
+    }
+
+    return [...new Set(weeks)].sort((a, b) => a - b);
 }
 
 /**
@@ -211,7 +218,7 @@ function parseCellAtomic(cell, daysForCell) {
         const timeDiv = findDetail('时间：') || findDetail('时间:');
         if (timeDiv) {
             const t = timeDiv.textContent.replace(/\s+/g, ' ').trim();
-            const wm = t.match(/时间[:：]\s*([^\[]+?)\s*周/);
+            const wm = t.match(/时间[:：]\s*([^\[]+)/);
             if (wm) weeks = parseWeeks(wm[1]);
             const sm = t.match(/\[([\d\-,\s]+?)节\]/);
             if (sm && sm[1]) {
@@ -311,13 +318,14 @@ function parseTimetableToModel(doc) {
 // 网络请求封装
 
 /**
- * GET 教学周历页面（用于获取学期列表）
+ * GET 教学周历页面（备用学期列表来源）
  */
 async function requestSemesterPage() {
     const response = await fetch(URL_SEMESTER, {
         method: "GET",
         credentials: "include"
     });
+    if (!response.ok) throw new Error(`周历页面请求失败（HTTP ${response.status}）`);
     return await response.text();
 }
 
@@ -332,45 +340,49 @@ async function requestSemesterDetailPage(semesterId) {
         body: `xnxq01id=${encodeURIComponent(semesterId)}`,
         credentials: "include"
     });
+    if (!response.ok) throw new Error(`周历详情请求失败（HTTP ${response.status}）`);
     return await response.text();
 }
 
 /**
  * GET 个人学期理论课表页面
- * @param {string} semesterId 形如 "2026-2027-1"
+ * @param {string} [semesterId] 形如 "2026-2027-1"
  */
 async function requestCoursePage(semesterId) {
-    const params = new URLSearchParams({
-        viweType: "0",
-        xnxq01id: semesterId
-    });
+    const params = new URLSearchParams({ viweType: "0" });
+    if (semesterId) {
+        params.set("xnxq01id", semesterId);
+    }
 
     const response = await fetch(`${URL_COURSE}?${params.toString()}`, {
         method: "GET",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
         referrer: `${URL_COURSE}?viweType=0`,
         credentials: "include"
     });
+    if (!response.ok) throw new Error(`课表页面请求失败（HTTP ${response.status}）`);
     return await response.text();
 }
 
 // 业务逻辑
 
 /**
- * 获取学期列表，以 selected 为原点上下各取 3 个
- * @returns {Promise<{list: Array<{value:string,label:string}>, defaultIndex:number}>}
+ * 解析 #xnxq01id 下拉选项，以 selected 为原点上下各取 3 个
+ * @param {Document} doc
+ * @returns {{list: Array<{value:string,label:string}>, defaultIndex:number}}
  */
-async function fetchSemesterList() {
-    const html = await requestSemesterPage();
-    const doc = new DOMParser().parseFromString(html, "text/html");
+function extractSemesterOptions(doc) {
     const select = doc.getElementById("xnxq01id");
     if (!select) return { list: [], defaultIndex: -1 };
 
-    const allOptions = Array.from(select.querySelectorAll("option")).map(opt => ({
-        value: opt.value,
-        label: opt.textContent.trim(),
-        selected: opt.hasAttribute("selected")
-    }));
+    const allOptions = Array.from(select.querySelectorAll("option"))
+        .map(opt => ({
+            value: (opt.value || opt.textContent || "").trim(),
+            label: opt.textContent.trim(),
+            selected: opt.hasAttribute("selected")
+        }))
+        .filter(opt => opt.value);
+
+    if (allOptions.length === 0) return { list: [], defaultIndex: -1 };
 
     let selectedIndex = allOptions.findIndex(o => o.selected);
     if (selectedIndex === -1) selectedIndex = 0;
@@ -385,25 +397,44 @@ async function fetchSemesterList() {
 }
 
 /**
+ * 获取学期列表：优先从课表页获取完整学期（含周历未录入的学期如 2025-2026-2），失败时回退周历页
+ * @returns {Promise<{list: Array<{value:string,label:string}>, defaultIndex:number}>}
+ */
+async function fetchSemesterList() {
+    try {
+        const courseHtml = await requestCoursePage();
+        const courseDoc = new DOMParser().parseFromString(courseHtml, "text/html");
+        const fromCourse = extractSemesterOptions(courseDoc);
+        if (fromCourse.list.length > 0) return fromCourse;
+    } catch (_) {
+        // 回退到周历页
+    }
+
+    const html = await requestSemesterPage();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return extractSemesterOptions(doc);
+}
+
+/**
  * 获取指定学期的开学日期（第1周周一）+ 最大周次
- * 注意：JUWP 周历第1周周一单元格仅显示日号（如 "31"），完整 "MM月DD日" 出现在周六/月初格
+ * 优先兼容强智通解 td[title]="YYYY年MM月DD"，若页面为 #dataTable 无 title 则按月日单元格反推第1周周一
  * @param {string} semesterId 形如 "2026-2027-1"
  * @returns {Promise<{startDate: string|null, totalWeeks: number|null}>}
  */
 async function fetchSemesterInfo(semesterId) {
     const html = await requestSemesterDetailPage(semesterId);
     const doc = new DOMParser().parseFromString(html, "text/html");
-    const timetable = doc.getElementById("dataTable");
+    const timetable = doc.getElementById("dataTable") || doc.getElementById("kbtable");
     if (!timetable) return { startDate: null, totalWeeks: null };
 
-    const rows = Array.from(timetable.querySelectorAll("tbody tr"))
+    const rows = Array.from(timetable.querySelectorAll("tbody tr, tr"))
         .filter(r => r.querySelector("td"));
     if (rows.length === 0) return { startDate: null, totalWeeks: null };
 
     let week1Row = null;
     for (const row of rows) {
-        const label = row.querySelector("td.qz-weeklyTable-label")?.textContent.trim() || "";
-        if (label === "第1周") {
+        const label = row.querySelector("td.qz-weeklyTable-label, td")?.textContent.trim() || "";
+        if (label === "第1周" || label === "1") {
             week1Row = row;
             break;
         }
@@ -411,31 +442,48 @@ async function fetchSemesterInfo(semesterId) {
     if (!week1Row) week1Row = rows[0];
 
     let startDate = null;
-    const dayCells = Array.from(week1Row.querySelectorAll("td.qz-weeklyTable-normalDay"));
-    for (let idx = 0; idx < Math.min(dayCells.length, 7); idx++) {
-        const cellText = dayCells[idx].textContent || "";
-        const dm = cellText.match(/(\d{1,2})月(\d{1,2})日/);
-        if (dm) {
-            const month = parseInt(dm[1], 10);
-            const day = parseInt(dm[2], 10);
-            const yearMatch = semesterId.match(/^(\d{4})/);
-            let year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
-            if (month < 8) year += 1;
 
-            const d = new Date(year, month - 1, day);
-            d.setDate(d.getDate() - idx);
-            const y = d.getFullYear();
-            const m = String(d.getMonth() + 1).padStart(2, "0");
-            const dd = String(d.getDate()).padStart(2, "0");
-            startDate = `${y}-${m}-${dd}`;
-            break;
+    // 1. 优先尝试强智通解：第一个带 title="YYYY年MM月DD(日)" 的单元格
+    const firstDateCell = week1Row.querySelector("td[title]");
+    const title = firstDateCell?.getAttribute("title")?.trim() || "";
+    const titleMatch = title.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日?$/);
+    if (titleMatch) {
+        const m = titleMatch[2].padStart(2, "0");
+        const d = titleMatch[3].padStart(2, "0");
+        startDate = `${titleMatch[1]}-${m}-${d}`;
+    }
+
+    // 2. 回退方案：JUWP #dataTable 单元格无 title，且第1周周一仅显示日号，需从含 "MM月DD日" 的格反推周一
+    if (!startDate) {
+        const semMatch = semesterId.match(/^(\d{4})-(\d{4})-(\d)$/);
+        const firstYear = semMatch ? parseInt(semMatch[1], 10) : new Date().getFullYear();
+        const secondYear = semMatch ? parseInt(semMatch[2], 10) : firstYear + 1;
+        const term = semMatch ? parseInt(semMatch[3], 10) : 1;
+
+        const dayCells = Array.from(week1Row.querySelectorAll("td.qz-weeklyTable-normalDay"));
+        for (let idx = 0; idx < Math.min(dayCells.length, 7); idx++) {
+            const cellText = dayCells[idx].textContent || "";
+            const dm = cellText.match(/(\d{1,2})月(\d{1,2})日/);
+            if (dm) {
+                const month = parseInt(dm[1], 10);
+                const day = parseInt(dm[2], 10);
+                const year = term === 2 ? secondYear : (month >= 8 ? firstYear : secondYear);
+
+                const d = new Date(year, month - 1, day);
+                d.setDate(d.getDate() - idx);
+                const y = d.getFullYear();
+                const m = String(d.getMonth() + 1).padStart(2, "0");
+                const dd = String(d.getDate()).padStart(2, "0");
+                startDate = `${y}-${m}-${dd}`;
+                break;
+            }
         }
     }
 
     let totalWeeks = null;
     for (const row of rows) {
-        const label = row.querySelector("td.qz-weeklyTable-label")?.textContent.trim() || "";
-        const wm = label.match(/第(\d+)周/);
+        const label = row.querySelector("td.qz-weeklyTable-label, td")?.textContent.trim() || "";
+        const wm = label.match(/^(?:第)?(\d+)(?:周)?$/);
         if (wm) {
             const n = parseInt(wm[1], 10);
             if (!isNaN(n) && n > 0) {
@@ -464,9 +512,11 @@ async function fetchCourses(semesterId) {
  * @param {number|null} totalWeeks
  */
 async function saveAppConfig(semesterStartDate, totalWeeks) {
-    /** @type {{semesterTotalWeeks: number, firstDayOfWeek: number, semesterStartDate?: string}} */
+    /** @type {{semesterTotalWeeks: number, defaultClassDuration: number, defaultBreakDuration: number, firstDayOfWeek: number, semesterStartDate?: string}} */
     const config = {
         "semesterTotalWeeks": totalWeeks || 20,
+        "defaultClassDuration": 40,
+        "defaultBreakDuration": 5,
         "firstDayOfWeek": 1
     };
     if (semesterStartDate) {
@@ -539,7 +589,8 @@ async function runImportFlow() {
             return;
         }
 
-        await saveAppConfig(semesterStartDate, totalWeeks);
+        const resolvedTotalWeeks = totalWeeks || Math.max(20, ...finalCourses.flatMap(c => c.weeks));
+        await saveAppConfig(semesterStartDate, resolvedTotalWeeks);
         await saveAppTimeSlots();
         await window.shiguangBridgePromise.saveImportedCourses(JSON.stringify(finalCourses));
 
