@@ -417,24 +417,23 @@ async function fetchSemesterList() {
 
 /**
  * 获取指定学期的开学日期（第1周周一）+ 最大周次
- * 优先兼容强智通解 td[title]="YYYY年MM月DD"，若页面为 #dataTable 无 title 则按月日单元格反推第1周周一
  * @param {string} semesterId 形如 "2026-2027-1"
  * @returns {Promise<{startDate: string|null, totalWeeks: number|null}>}
  */
 async function fetchSemesterInfo(semesterId) {
     const html = await requestSemesterDetailPage(semesterId);
     const doc = new DOMParser().parseFromString(html, "text/html");
-    const timetable = doc.getElementById("dataTable") || doc.getElementById("kbtable");
+    const timetable = doc.getElementById("dataTable");
     if (!timetable) return { startDate: null, totalWeeks: null };
 
-    const rows = Array.from(timetable.querySelectorAll("tbody tr, tr"))
+    const rows = Array.from(timetable.querySelectorAll("tbody tr"))
         .filter(r => r.querySelector("td"));
     if (rows.length === 0) return { startDate: null, totalWeeks: null };
 
     let week1Row = null;
     for (const row of rows) {
-        const label = row.querySelector("td.qz-weeklyTable-label, td")?.textContent.trim() || "";
-        if (label === "第1周" || label === "1") {
+        const label = row.querySelector("td.qz-weeklyTable-label")?.textContent.trim() || "";
+        if (label === "第1周") {
             week1Row = row;
             break;
         }
@@ -442,48 +441,35 @@ async function fetchSemesterInfo(semesterId) {
     if (!week1Row) week1Row = rows[0];
 
     let startDate = null;
+    const semMatch = semesterId.match(/^(\d{4})-(\d{4})-(\d)$/);
+    const firstYear = semMatch ? parseInt(semMatch[1], 10) : new Date().getFullYear();
+    const secondYear = semMatch ? parseInt(semMatch[2], 10) : firstYear + 1;
+    const term = semMatch ? parseInt(semMatch[3], 10) : 1;
 
-    // 1. 优先尝试强智通解：第一个带 title="YYYY年MM月DD(日)" 的单元格
-    const firstDateCell = week1Row.querySelector("td[title]");
-    const title = firstDateCell?.getAttribute("title")?.trim() || "";
-    const titleMatch = title.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日?$/);
-    if (titleMatch) {
-        const m = titleMatch[2].padStart(2, "0");
-        const d = titleMatch[3].padStart(2, "0");
-        startDate = `${titleMatch[1]}-${m}-${d}`;
-    }
+    // JUWP #dataTable 第1周周一仅显示日号，需从含 "MM月DD日" 的单元格反推第1周周一
+    const dayCells = Array.from(week1Row.querySelectorAll("td.qz-weeklyTable-normalDay"));
+    for (let idx = 0; idx < Math.min(dayCells.length, 7); idx++) {
+        const cellText = dayCells[idx].textContent || "";
+        const dm = cellText.match(/(\d{1,2})月(\d{1,2})日/);
+        if (dm) {
+            const month = parseInt(dm[1], 10);
+            const day = parseInt(dm[2], 10);
+            const year = term === 2 ? secondYear : (month >= 8 ? firstYear : secondYear);
 
-    // 2. 回退方案：JUWP #dataTable 单元格无 title，且第1周周一仅显示日号，需从含 "MM月DD日" 的格反推周一
-    if (!startDate) {
-        const semMatch = semesterId.match(/^(\d{4})-(\d{4})-(\d)$/);
-        const firstYear = semMatch ? parseInt(semMatch[1], 10) : new Date().getFullYear();
-        const secondYear = semMatch ? parseInt(semMatch[2], 10) : firstYear + 1;
-        const term = semMatch ? parseInt(semMatch[3], 10) : 1;
-
-        const dayCells = Array.from(week1Row.querySelectorAll("td.qz-weeklyTable-normalDay"));
-        for (let idx = 0; idx < Math.min(dayCells.length, 7); idx++) {
-            const cellText = dayCells[idx].textContent || "";
-            const dm = cellText.match(/(\d{1,2})月(\d{1,2})日/);
-            if (dm) {
-                const month = parseInt(dm[1], 10);
-                const day = parseInt(dm[2], 10);
-                const year = term === 2 ? secondYear : (month >= 8 ? firstYear : secondYear);
-
-                const d = new Date(year, month - 1, day);
-                d.setDate(d.getDate() - idx);
-                const y = d.getFullYear();
-                const m = String(d.getMonth() + 1).padStart(2, "0");
-                const dd = String(d.getDate()).padStart(2, "0");
-                startDate = `${y}-${m}-${dd}`;
-                break;
-            }
+            const d = new Date(year, month - 1, day);
+            d.setDate(d.getDate() - idx);
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, "0");
+            const dd = String(d.getDate()).padStart(2, "0");
+            startDate = `${y}-${m}-${dd}`;
+            break;
         }
     }
 
     let totalWeeks = null;
     for (const row of rows) {
-        const label = row.querySelector("td.qz-weeklyTable-label, td")?.textContent.trim() || "";
-        const wm = label.match(/^(?:第)?(\d+)(?:周)?$/);
+        const label = row.querySelector("td.qz-weeklyTable-label")?.textContent.trim() || "";
+        const wm = label.match(/第(\d+)周/);
         if (wm) {
             const n = parseInt(wm[1], 10);
             if (!isNaN(n) && n > 0) {
