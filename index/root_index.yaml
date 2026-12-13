@@ -1452,3 +1452,8 @@ schools:
     name: "扬州职业技术大学"
     initial: "Y"
     resource_folder: "YZPC"
+
+  - id: "JUWP"
+    name: "江西水利电力大学"
+    initial: "J"
+    resource_folder: "JUWP"
