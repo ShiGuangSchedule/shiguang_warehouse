@@ -1,0 +1,8 @@
+adapters:
+  - adapter_id: "YZNU_01"
+    adapter_name: "长江师范学院教学一体化服务平台"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "yznu_01.js"
+    import_url: "https://jwxt.yznu.edu.cn/jsxsd/framework/xsMain.jsp"
+    maintainer: "RunRunxka"
+    description: "登录后打开「我的课表」，选好学年学期，周次选「全部」，待学期理论课表加载完成后再导入。将替换目标课表的作息（每日 8 节）和全部课程，请自行核对开学日期。"
