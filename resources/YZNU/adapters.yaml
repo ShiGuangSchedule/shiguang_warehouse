@@ -5,4 +5,4 @@ adapters:
     asset_js_path: "yznu_01.js"
     import_url: "https://jwxt.yznu.edu.cn/jsxsd/framework/xsMain.jsp"
     maintainer: "RunRunxka"
-    description: "登录后打开「我的课表」，选好学年学期，周次选「全部」，待学期理论课表加载完成后再导入。将替换目标课表的作息（每日 8 节）和全部课程，请自行核对开学日期。"
+    description: "登录后打开「学期理论课表」，待页面加载完成后点击导入，选择学期，自动查询全部周次。将替换目标课表的作息和全部课程，请自行核对开学日期。"
