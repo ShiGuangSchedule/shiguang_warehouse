@@ -1457,3 +1457,8 @@ schools:
     name: "江西水利电力大学"
     initial: "J"
     resource_folder: "JUWP"
+
+  - id: "YZNU"
+    name: "长江师范学院"
+    initial: "C"
+    resource_folder: "YZNU"
