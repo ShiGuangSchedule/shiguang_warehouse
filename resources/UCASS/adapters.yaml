@@ -5,4 +5,4 @@ adapters:
     asset_js_path: "ucass_01.js"
     import_url: "https://info.ucass.edu.cn/"
     maintainer: "白舟"
-    description: "登录校园门户，进入新本科教务首页即可点击导入，在弹窗中选择学期。含 13 节作息。"
+    description: "登录校园门户，进入新本科教务首页后点击导入，选择学期即可。内置作息表。校外使用请先连接校园 VPN（aTrust）。"
