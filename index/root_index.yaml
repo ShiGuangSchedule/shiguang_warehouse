@@ -1462,3 +1462,8 @@ schools:
     name: "长江师范学院"
     initial: "C"
     resource_folder: "YZNU"
+
+  - id: "UCASS"
+    name: "中国社会科学院大学"
+    initial: "Z"
+    resource_folder: "UCASS"
