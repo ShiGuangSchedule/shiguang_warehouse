@@ -1,8 +1,8 @@
 adapters:
   - adapter_id: "UCASS_01"
-    adapter_name: "中国社会科学院大学（新本科教务）"
+    adapter_name: "中国社会科学院大学（本科教务）"
     category: "BACHELOR_AND_ASSOCIATE"
     asset_js_path: "ucass_01.js"
     import_url: "https://info.ucass.edu.cn/"
     maintainer: "白舟"
-    description: "登录校园门户，进入新本科教务首页后点击导入，选择学期即可。内置作息表。校外使用请先连接校园 VPN（aTrust）。"
+    description: "登录校园门户，进入本科教务首页后点击导入，选择学期即可。内置作息表。校外使用请先连接校园 VPN（aTrust）。"

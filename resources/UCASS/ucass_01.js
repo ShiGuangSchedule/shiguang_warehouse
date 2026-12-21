@@ -1,4 +1,4 @@
-// 中国社会科学院大学 · 新本科教务
+// 中国社会科学院大学 · 本科教务
 const bridge = window.shiguangBridgePromise;
 const timeSlots = [
     '08:00-08:45', '08:50-09:35', '09:45-10:30', '10:35-11:20', '11:25-12:10',
@@ -19,7 +19,7 @@ async function query(body) {
         if (!response.ok) throw Error(`查询课表失败（${response.status}）`);
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         const select = doc.querySelector('#ddlSemester');
-        if (!select?.options.length) throw Error('请重新登录新本科教务后再导入。');
+        if (!select?.options.length) throw Error('请重新登录本科教务后再导入。');
         return { doc, select };
     } finally {
         clearTimeout(timer);
@@ -63,35 +63,48 @@ function parseTable(doc) {
     const timeIndex = columns.indexOf('上课安排');
     if (nameIndex < 0) throw Error('未找到课程名列。');
     const courses = new Map();
-    let skipped = 0;
+    const skipped = [];
     const pattern = /([第\d,，、单双周()（）~～至—\s-]+?周(?:[（(]?[单双]周?[）)]?)?)\s*[,，]\s*(?:星期|周)([1-7一二三四五六日天])\s*[,，]\s*(\d{1,2}[:：]\d{2})\s*(?:-+|[—~～至])\s*(\d{1,2}[:：]\d{2})(?!\d)/g;
     for (const row of Array.from(header.closest('table').rows).slice(header.rowIndex + 1)) {
         const name = row.cells[nameIndex]?.textContent.trim();
         const text = row.cells[timeIndex]?.textContent.trim() || '';
         if (!name || name === columns[nameIndex]) continue;
         const matches = Array.from(text.matchAll(pattern));
-        if (matches.length !== (text.match(/(?:星期|周)[1-7一二三四五六日天]/g) || []).length)
-            throw Error(`${name} 有无法识别的上课时段。`);
-        if (!matches.length) { skipped++; continue; }
+        // 只统计星期字段，避免将“周一鸣”等姓名当成排课。
+        const dayFields = text.match(/(?:星期|周)[1-7一二三四五六日天](?=\s*[,，])/g) || [];
+        if (!matches.length || matches.length !== dayFields.length) {
+            skipped.push(`${name}（${text && !/^(待定|未排课|暂无|无)$/.test(text) ? '时段不完整' : '未排课'}）`);
+            continue;
+        }
+        // 整行校验后再合并，避免只导入一门课的部分时段。
+        let periods;
+        try {
+            periods = matches.map(m => ({ weeks: parseWeeks(m[1]), time: parseTime(m[3], m[4]) }));
+        } catch (error) {
+            skipped.push(`${name}（${error.message}）`);
+            continue;
+        }
         // 同一行多个时段可能仅在最后标注地点和教师，倒序继承。
         const details = matches.map((m, i) => text.slice(m.index + m[0].length, matches[i + 1]?.index).replace(/^[\s;；,，]+|[\s;；,，]+$/g, ''));
         for (let i = details.length - 2; i >= 0; i--) if (!details[i]) details[i] = details[i + 1];
         for (const [i, m] of matches.entries()) {
-            const [position, ...teachers] = details[i].split(/\s+/);
+            const teachers = details[i].split(/\s+/);
+            let position = teachers.shift();
+            if (/^[A-Za-z]?\d+(?:[-–]\d+)?[A-Za-z]?(?:室|机房)?$/.test(teachers[0])) position += ' ' + teachers.shift();
             const day = Number(m[2]) || ' 一二三四五六日'.indexOf(m[2].replace('天', '日'));
-            const course = { name, teacher: teachers.join('、').replace(/\*/g, ''), position, day, ...parseTime(m[3], m[4]) };
+            const course = { name, teacher: teachers.join('、').replace(/\*/g, ''), position, day, ...periods[i].time };
             const key = JSON.stringify(course);
-            const weeks = [...(courses.get(key)?.weeks || []), ...parseWeeks(m[1])];
+            const weeks = [...(courses.get(key)?.weeks || []), ...periods[i].weeks];
             course.weeks = [...new Set(weeks)].sort((a, b) => a - b);
             courses.set(key, course);
         }
     }
-    if (!courses.size) throw Error('所选学期暂无有效排课。');
+    if (!courses.size) throw Error(['所选学期暂无有效排课。', ...skipped].join('\n'));
     return { courses: [...courses.values()], skipped };
 }
 
 async function runImportFlow() {
-    if (location.hostname !== 'ut.ucass.edu.cn') throw Error('请进入新本科教务首页后再点导入。');
+    if (location.hostname !== 'ut.ucass.edu.cn') throw Error('请进入本科教务首页后再点导入。');
     let { doc, select } = await query();
     const labels = Array.from(select.options, o => o.text.trim());
     const index = await bridge.showSingleSelection('选择导入学期', JSON.stringify(labels), select.selectedIndex);
@@ -108,10 +121,11 @@ async function runImportFlow() {
             throw Error('返回的学期与所选学期不一致，已停止导入。');
     }
     const { courses, skipped } = parseTable(doc);
-    const summary = `${labels[index]}\n共 ${courses.length} 条排课，内置作息表。跳过 ${skipped} 条未排课记录。\n` +
-        courses.filter(c => c.isCustomTime).map(c => `${c.name} ${c.customStartTime}–${c.customEndTime}\n`).join('') +
-        [...new Set(courses.map(c => c.name))].join('、') + '\n导入后请按校历设置第一周。';
-    if (!await bridge.showAlert('中国社会科学院大学', summary, '确认导入')) return;
+    const summary = [labels[index], `${new Set(courses.map(c => c.name)).size} 门课程，${courses.length} 个上课时段，内置作息表。`,
+        ...courses.filter(c => c.isCustomTime).map(c => `${c.name} ${c.customStartTime}–${c.customEndTime}`),
+        '导入后请按校历设置第一周。'];
+    if (skipped.length) summary.push(`以下 ${skipped.length} 条记录未导入`, ...skipped);
+    if (!await bridge.showAlert('中国社会科学院大学', summary.join('\n'), skipped.length ? '仅导入已识别课程' : '确认导入')) return;
     const config = { defaultClassDuration: 45, defaultBreakDuration: 5, firstDayOfWeek: 1 };
     const lastWeek = Math.max(...courses.map(c => c.weeks[c.weeks.length - 1]));
     if (lastWeek > 20) config.semesterTotalWeeks = lastWeek;
