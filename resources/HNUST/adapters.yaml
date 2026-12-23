@@ -7,3 +7,11 @@ adapters:
     import_url: "https://kdjw.hnust.edu.cn/"
     maintainer: "dezige131"
     description: "湖南科技大学适配教务,请使用企业微信登录"
+
+  - adapter_id: "HNUST_YJS_01"
+    adapter_name: "湖南科技大学研究生教务(GMIS)"
+    category: "POSTGRADUATE"
+    asset_js_path: "hnust_yjs_01.js"
+    import_url: "https://graduate.hnust.cn/pyxx/login.aspx"
+    maintainer: "niuniulile"
+    description: "湖南科技大学研究生管理系统(GMIS 5.0)课表适配。登录研究生系统后进入「学生课表查询」，等课表加载完成再点导入。本科请选用上一条 HNUST_01。"
