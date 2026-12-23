@@ -8,7 +8,10 @@
   else void api.runImportFlow(window);
 })(function () {
   'use strict';
-  const ORIGIN = 'https://jwxt-443.webvpn.nefu.edu.cn';
+  const ALLOWED_ORIGINS = new Set([
+    'https://jwxt-443.webvpn.nefu.edu.cn',
+    'https://jwxt.nefu.edu.cn'
+  ]);
   const PATH = '/jsxsd/xskb/xskb_list.do';
   function fail(code, message) {
     const error = new Error(message); error.code = code; throw error;
@@ -184,7 +187,8 @@
 
   function createClient(environment) {
     const env = environment || globalThis;
-    if (env.location?.origin !== ORIGIN) fail('WRONG_ORIGIN', '请在东北林业大学教务系统中执行导入');
+    const origin = env.location?.origin;
+    if (!ALLOWED_ORIGINS.has(origin)) fail('WRONG_ORIGIN', '请在东北林业大学教务系统中执行导入');
     async function getHTML(params) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 20000);
@@ -193,7 +197,7 @@
           method: 'GET', credentials: 'same-origin', signal: controller.signal
         });
         if (!response.ok) fail('HTTP_ERROR', '教务响应 HTTP ' + response.status);
-        if (new URL(response.url, ORIGIN).origin !== ORIGIN) fail('LOGIN_REQUIRED', '登录已失效，请重新登录');
+        if (new URL(response.url, origin).origin !== origin) fail('LOGIN_REQUIRED', '登录已失效，请重新登录');
         const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
         metadata(doc);
         return doc;
