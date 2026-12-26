@@ -1,11 +1,15 @@
 /**
  * 广东海洋大学教务课表导入适配
- * @date 2026-08-27
+ * @date 2026-12-26
  * @author Mccurtain
- * @version 2.2
- * 
- * 特别鸣谢 @mei-iem 提供真机实测
- * 
+ * @version 2.3
+ *
+ * 特别鸣谢：
+ * @mei-iem
+ * @Yihe-ng
+ * 以上用户对适配提供的支持
+ *  
+ * 入口经学校零信任反代（https://wfw.gdou.edu.cn/https://jw.gdou.edu.cn/），
  */
 
 (function () {
@@ -385,42 +389,82 @@ function findSemesterStartDate(value) {
     return null;
 }
 
-// ==================== 接口地址推导 ====================
+// ==================== 接口地址推导与登录态校验 ====================
+
+const WFW_ORIGIN = "https://wfw.gdou.edu.cn";
+const WFW_PROXY_BASE = "/https://jw.gdou.edu.cn";
+const WFW_ENTRY_URL = `${WFW_ORIGIN}${WFW_PROXY_BASE}/`;
+const TIMETABLE_HOSTS = new Set(["wfw.gdou.edu.cn", "jw.gdou.edu.cn"]);
+
+// 探测成功后缓存实际可用的教务接口前缀，供后续周次/课表请求复用
+let resolvedScheduleBase = null;
 
 /**
- * 推导教务系统接口前缀，兼容两条入口通道：
- *   GDOU_01 内网直连：pathname 形如 /kbcx/xskbcx_cxXsgrkb.html                    → 前缀为 ""
- *   反代·拼接态：      pathname 形如 /https://jw.gdou.edu.cn/kbcx/xskbcx_...html   → 前缀为 "/https://jw.gdou.edu.cn"
- *   反代·哈希态：      pathname 形如 /http/<hash>/kbcx/xskbcx_...html              → 前缀为 "/http/<hash>"
- * 以 "/kbcx/" 为锚点即可同时覆盖以上三种情况。
+ * 从 URL 路径提取教务接口前缀（直连 "" 或反代前缀）
+ */
+function extractScheduleBaseFromPath(path) {
+    const text = String(path || "");
+    const kbIndex = text.indexOf("/kbcx/");
+    if (kbIndex >= 0) return text.slice(0, kbIndex);
+
+    const proxyPrefix = text.match(/^\/(?:https?:\/\/[^/]+|(?:http|https|https-443)\/[^/]+)/i);
+    return proxyPrefix ? proxyPrefix[0] : null;
+}
+
+/**
+ * 生成候选教务接口前缀（按优先级去重）：
+ *   1. 当前页已位于 /kbcx/ 或反代前缀下时，优先沿用当前前缀；
+ *   2. 位于 wfw.gdou.edu.cn 非课表页（如统一网关/移动门户首页）时，
+ *      优先尝试反代前缀 "/https://jw.gdou.edu.cn"（与 gdou.json 实测一致），
+ *      再回退到 ""（兼容 WFW 登录后去掉前缀的路由）；
+ *   3. 其余同源教务直连页使用 ""。
+ */
+function getCandidateScheduleBases() {
+    const path = (window.location && window.location.pathname) || "";
+    const host = (window.location && window.location.hostname) || "";
+    const candidates = [];
+
+    if (resolvedScheduleBase !== null) {
+        candidates.push(resolvedScheduleBase);
+    }
+
+    const fromPath = extractScheduleBaseFromPath(path);
+    if (fromPath !== null) {
+        candidates.push(fromPath);
+    }
+
+    if (host === "wfw.gdou.edu.cn") {
+        candidates.push(WFW_PROXY_BASE, "");
+    } else {
+        candidates.push("");
+    }
+
+    return [...new Set(candidates)];
+}
+
+/**
+ * 推导教务系统接口前缀，兼容直连与反代前缀
  */
 function getScheduleBase() {
-    const path = (window.location && window.location.pathname) || "";
-
-    const kbIndex = path.indexOf("/kbcx/");
-    if (kbIndex >= 0) return path.slice(0, kbIndex);
-
-    // 兜底：停留在教务系统非课表页（例如首页）时，直接识别反代前缀。
-    const proxyPrefix = path.match(/^\/(?:https?:\/\/[^/]+|(?:http|https|https-443)\/[^/]+)/i);
-    return proxyPrefix ? proxyPrefix[0] : "";
+    if (resolvedScheduleBase !== null) return resolvedScheduleBase;
+    return getCandidateScheduleBases()[0] || "";
 }
 
 /**
  * 拼接教务系统接口地址，自动带上直连/反代前缀
  * @param {string} modulePath 接口文件名，例如 "xskbcx_cxXsgrkb.html"
  * @param {string} query 可选查询串，例如 "gnmkdm=N2151"
+ * @param {string} [baseOverride] 可选指定前缀
  */
-function buildScheduleUrl(modulePath, query) {
-    const base = getScheduleBase();
+function buildScheduleUrl(modulePath, query, baseOverride) {
+    const base = baseOverride !== undefined ? baseOverride : getScheduleBase();
     const queryString = query ? `?${query}` : "";
     return `${window.location.origin}${base}/kbcx/${modulePath}${queryString}`;
 }
 
-// ==================== 教务接口 ====================
-
 /**
  * 从 select 元素解析学年和学期选项。
- * 默认索引优先使用当前 select.value，确保跟随用户在页面上的实际选择。
+ * 默认索引优先使用当前 select.value，确保跟随页面默认值。
  */
 function parseSelectOptions(selectElement) {
     if (!selectElement || typeof selectElement.querySelectorAll !== "function") {
@@ -445,33 +489,100 @@ function parseSelectOptions(selectElement) {
     return { options, defaultIndex };
 }
 
+function parseAcademicOptionsFromDocument(doc) {
+    if (!doc || typeof doc.querySelector !== "function") return null;
+
+    const yearData = parseSelectOptions(doc.querySelector("#xnm"));
+    const semesterData = parseSelectOptions(doc.querySelector("#xqm"));
+    if (yearData.options.length === 0 || semesterData.options.length === 0) return null;
+
+    return {
+        yearOptions: yearData.options,
+        semesterOptions: semesterData.options,
+        defaultYearIndex: yearData.defaultIndex,
+        defaultSemesterIndex: semesterData.defaultIndex
+    };
+}
+
 /**
- * 读取课表查询页里的学年/学期下拉选项
+ * 若当前不在 wfw.gdou.edu.cn / jw.gdou.edu.cn 域下（如停留在统一认证登录页），
+ * 无法同源携带教务会话 Cookie，提示用户跳转回零信任入口后再导入。
+ */
+async function ensureSupportedOrigin() {
+    const host = (window.location && window.location.hostname) || "";
+    if (TIMETABLE_HOSTS.has(host)) return true;
+
+    const shouldJump = await window.shiguangBridgePromise.showAlert(
+        "需要前往教务入口",
+        "当前页面不在 wfw.gdou.edu.cn 或 jw.gdou.edu.cn 域下，无法携带登录态 Cookie 请求课表。\n是否立即前往教务入口？跳转完成登录后，请再点一次“导入”。",
+        "前往入口"
+    );
+    if (shouldJump) {
+        window.location.href = WFW_ENTRY_URL;
+    }
+    return false;
+}
+
+// ==================== 教务接口 ====================
+
+/**
+ * 通过当前会话 Cookie（credentials: "include"）直接请求课表查询页，
+ * 校验 #xnm / #xqm 下拉框是否存在（等价于 gdou.json 的 hasTermSelectors 校验），
+ * 同时确定可用的反代/直连接口前缀。
  * 成功返回 { yearOptions, semesterOptions, defaultYearIndex, defaultSemesterIndex }；
- * 读取失败返回 null，由调用方回退到默认值
+ * 失败返回 null（通常表示未登录、Cookie 已失效或网络异常）。
  */
 async function fetchAcademicOptions() {
-    const url = buildScheduleUrl("xskbcx_cxXskbcxIndex.html", "gnmkdm=N2151&layout=default");
+    const candidates = getCandidateScheduleBases();
 
-    try {
-        const response = await fetch(url, { method: "GET", credentials: "include" });
-        if (!response.ok) return null;
+    for (const base of candidates) {
+        const url = buildScheduleUrl("xskbcx_cxXskbcxIndex.html", "gnmkdm=N2151&layout=default", base);
+        try {
+            const response = await fetch(url, {
+                method: "GET",
+                credentials: "include",
+                cache: "no-store"
+            });
+            if (!response.ok) continue;
 
-        const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+            const html = await response.text();
+            const doc = new DOMParser().parseFromString(html, "text/html");
+            const optionsData = parseAcademicOptionsFromDocument(doc);
+            if (!optionsData) continue;
 
-        const yearData = parseSelectOptions(doc.querySelector("#xnm"));
-        const semesterData = parseSelectOptions(doc.querySelector("#xqm"));
-        if (yearData.options.length === 0 || semesterData.options.length === 0) return null;
+            // 若服务器发生了同源重定向（如剥离反代前缀），以最终 response.url 为准
+            let effectiveBase = base;
+            if (response.url) {
+                try {
+                    const finalUrl = new URL(response.url);
+                    if (finalUrl.origin === window.location.origin) {
+                        const kbIndex = finalUrl.pathname.indexOf("/kbcx/");
+                        if (kbIndex >= 0) {
+                            effectiveBase = finalUrl.pathname.slice(0, kbIndex);
+                        }
+                    }
+                } catch (e) {
+                    // 忽略异常 URL，沿用当前候选前缀
+                }
+            }
+            resolvedScheduleBase = effectiveBase;
 
-        return {
-            yearOptions: yearData.options,
-            semesterOptions: semesterData.options,
-            defaultYearIndex: yearData.defaultIndex,
-            defaultSemesterIndex: semesterData.defaultIndex
-        };
-    } catch (e) {
-        return null;
+            // 学年下拉只保留默认学年附近的范围，避免选项过多
+            const selectedYearIndex = optionsData.defaultYearIndex;
+            const start = Math.max(0, selectedYearIndex - 2);
+            const end = Math.min(optionsData.yearOptions.length, selectedYearIndex + 3);
+
+            return {
+                ...optionsData,
+                yearOptions: optionsData.yearOptions.slice(start, end),
+                defaultYearIndex: selectedYearIndex - start
+            };
+        } catch (error) {
+            continue;
+        }
     }
+
+    return null;
 }
 
 /**
@@ -520,7 +631,11 @@ async function fetchAndParseCourses(academicYear, semesterCode, campusConfig) {
         const [courseResponse, semesterInfo] = await Promise.all([
             fetch(courseUrl, {
                 method: "POST",
-                headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+                headers: {
+                    "accept": "application/json, text/javascript, */*; q=0.01",
+                    "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                    "x-requested-with": "XMLHttpRequest"
+                },
                 body,
                 credentials: "include"
             }),
@@ -528,11 +643,20 @@ async function fetchAndParseCourses(academicYear, semesterCode, campusConfig) {
         ]);
 
         if (!courseResponse.ok) {
-            window.shiguangBridge.showToast(`课表请求失败：HTTP ${courseResponse.status}。如当前不在校园网内，请返回选择“广东海洋大学教务（校外通道）”重试。`);
+            window.shiguangBridge.showToast(`课表请求失败：HTTP ${courseResponse.status}，请重新登录后重试。`);
             return null;
         }
 
-        const courses = parseJsonData(JSON.parse(await courseResponse.text()), campusConfig);
+        const rawText = await courseResponse.text();
+        let jsonData;
+        try {
+            jsonData = JSON.parse(rawText);
+        } catch (parseError) {
+            window.shiguangBridge.showToast("课表接口未返回有效数据，登录态可能已失效，请重新登录。");
+            return null;
+        }
+
+        const courses = parseJsonData(jsonData, campusConfig);
 
         if (courses.length === 0) {
             window.shiguangBridge.showToast("未查询到课表数据，请检查学年/学期选择或登录状态。");
@@ -550,7 +674,7 @@ async function fetchAndParseCourses(academicYear, semesterCode, campusConfig) {
             }
         };
     } catch (e) {
-        window.shiguangBridge.showToast("获取课表失败，请确认已登录且网络可访问 jw.gdou.edu.cn；如当前不在校园网内，请返回选择“广东海洋大学教务（校外通道）”重试。");
+        window.shiguangBridge.showToast("获取课表失败，请确认已登录且网络正常后重试。");
         return null;
     }
 }
@@ -558,20 +682,12 @@ async function fetchAndParseCourses(academicYear, semesterCode, campusConfig) {
 // ==================== 交互 ====================
 
 /**
- * 按当前月份推断学年起始年份：9 月及以后属于新学年，其余月份沿用上一学年
- */
-function getDefaultAcademicYear(date = new Date()) {
-    const currentYear = date.getFullYear();
-    return (date.getMonth() >= 8 ? currentYear : currentYear - 1).toString();
-}
-
-/**
  * 弹出导入确认提示，说明使用前提
  */
 async function promptUserToStart() {
     return await window.shiguangBridgePromise.showAlert(
         "广东海洋大学教务系统课表导入",
-        "导入前请确认已在浏览器中登录教务系统（jw.gdou.edu.cn）。\n脚本将通过接口直接获取课表，无需停留在特定页面。",
+        "导入前请确认已完成统一网关/教务登录。\n登录后无论停留在哪个页面，点击“导入”都会直接携带登录态请求课表，无需手动跳转课表页。",
         "好的，开始导入"
     );
 }
@@ -592,45 +708,37 @@ async function selectCampus() {
 
 /**
  * 依次弹出学年、学期选择框
- * 选项优先来自教务系统；若读取失败，则按当前月份给出默认学年，
- * 学期码（3=第一学期，12=第二学期）
+ * 选项来自教务课表查询页（#xnm / #xqm），同时验证登录态是否有效；
+ * 读取失败表示未登录或 Cookie 已失效，终止后续流程。
  */
 async function selectAcademicYearAndSemester() {
     const options = await fetchAcademicOptions();
-
-    let yearOptions;
-    let semesterOptions;
-    let defaultYearIndex;
-    let defaultSemesterIndex;
-
-    if (options) {
-        ({ yearOptions, semesterOptions, defaultYearIndex, defaultSemesterIndex } = options);
-    } else {
-        const year = getDefaultAcademicYear();
-        const isFirstSemester = new Date().getMonth() >= 8;
-        yearOptions = [{ value: year, text: `${year}-${Number(year) + 1}` }];
-        semesterOptions = [
-            { value: "3", text: "第一学期" },
-            { value: "12", text: "第二学期" }
-        ];
-        defaultYearIndex = 0;
-        defaultSemesterIndex = isFirstSemester ? 0 : 1;
-        window.shiguangBridge.showToast("未读取到教务系统学年学期选项，已使用默认值，请核对。");
+    if (!options) {
+        window.shiguangBridge.showToast("未检测到有效教务登录态，请先完成登录或重新登录后重试。");
+        return null;
     }
+
+    const { yearOptions, semesterOptions, defaultYearIndex, defaultSemesterIndex } = options;
 
     const yearIndex = await window.shiguangBridgePromise.showSingleSelection(
         "选择学年",
         JSON.stringify(yearOptions.map(item => item.text)),
         defaultYearIndex
     );
-    if (yearIndex === null || yearIndex === -1) return null;
+    if (yearIndex === null || yearIndex === -1) {
+        window.shiguangBridge.showToast("未选择学年学期，导入流程终止。");
+        return null;
+    }
 
     const semesterIndex = await window.shiguangBridgePromise.showSingleSelection(
         "选择学期",
         JSON.stringify(semesterOptions.map(item => item.text)),
         defaultSemesterIndex
     );
-    if (semesterIndex === null || semesterIndex === -1) return null;
+    if (semesterIndex === null || semesterIndex === -1) {
+        window.shiguangBridge.showToast("未选择学年学期，导入流程终止。");
+        return null;
+    }
 
     return {
         academicYear: yearOptions[yearIndex].value,
@@ -670,6 +778,11 @@ async function importPresetTimeSlots(timeSlots) {
 // ==================== 主流程 ====================
 
 async function runImportFlow() {
+    resolvedScheduleBase = null;
+
+    // 0. 确保位于 wfw.gdou.edu.cn / jw.gdou.edu.cn 同源域，便于 fetch 自动携带登录态 Cookie
+    if (!(await ensureSupportedOrigin())) return;
+
     // 1. 确认导入
     const confirmed = await promptUserToStart();
     if (!confirmed) {
@@ -677,12 +790,9 @@ async function runImportFlow() {
         return;
     }
 
-    // 2. 选择学年学期
+    // 2. 校验登录态并选择学年学期（直接请求课表页，不再打开 iframe）
     const selection = await selectAcademicYearAndSemester();
-    if (!selection) {
-        window.shiguangBridge.showToast("未选择学年学期，导入流程终止。");
-        return;
-    }
+    if (!selection) return;
 
     // 3. 选择校区（决定特殊作息规则）
     const campusConfig = await selectCampus();
