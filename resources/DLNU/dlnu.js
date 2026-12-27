@@ -3,7 +3,7 @@
     const native = window.shiguangBridge;
     const maxWeeks = 60;
     const defaultWeeks = 20;
-    const fallbackTimesByCampus = {
+    const timesByCampus = {
         "开发区": [
             ["08:00", "08:45"], ["08:55", "09:40"],
             ["10:00", "10:45"], ["10:55", "11:40"],
@@ -43,7 +43,6 @@
         try {
             response = await fetch(url, {
                 method: "POST",
-                credentials: "same-origin",
                 redirect: "error",
                 headers: { token, "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
                 body: new URLSearchParams(params)
@@ -80,7 +79,7 @@
     }
 
     function parseWeeks(item) {
-        const weeks = new Set();
+        const weeks = [];
         const expression = asText(item.classWeekDetails) || asText(item.classWeek);
         for (const part of expression.split(/[,，、;；]/).map(asText).filter(Boolean)) {
             const match = part.match(/^(?:第\s*)?(\d+)\s*周?(?:\s*[-~～–—至]\s*(?:第\s*)?(\d+)\s*周?)?\s*(?:[（(]?\s*([单双])\s*周?\s*[)）]?)?$/);
@@ -90,16 +89,15 @@
             const parity = match[3];
             if (first < 1 || last < first || last > maxWeeks) throw new Error("课表包含无效的课程周次。");
             for (let week = first; week <= last; week++) {
-                if (!parity || week % 2 === (parity === "单" ? 1 : 0)) weeks.add(week);
+                if (!parity || week % 2 === (parity === "单" ? 1 : 0)) weeks.push(week);
             }
         }
-        return [...weeks].sort((a, b) => a - b);
+        return weeks;
     }
 
     function readSectionCodes(item) {
         const details = asText(item.weekNoteDetail).split(/[,，]/).map(asText).filter(Boolean);
-        const explicit = details.filter(code => /^[1-7](?:0[1-9]|1[0-2])$/.test(code));
-        if (explicit.length && explicit.length === details.length) return explicit.map(Number);
+        if (details.length && details.every(code => /^[1-7](?:0[1-9]|1[0-2])$/.test(code))) return details.map(Number);
 
         const code = asText(item.classTime);
         if (!/^[1-7](?:0[1-9]|1[0-2])+$/.test(code)) return [];
@@ -114,14 +112,10 @@
     function readTime(value) {
         const match = asText(value).match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
         if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null;
-        return Number(match[1]) * 60 + Number(match[2]);
+        return `${match[1].padStart(2, "0")}:${match[2]}`;
     }
 
-    function formatTime(minutes) {
-        return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-    }
-
-    function parseCourse(item) {
+    function parseCourse(item, slots) {
         const name = asText(item?.courseName);
         if (!name) throw new Error("课表包含缺少课程名的排课记录。");
         const weeks = parseWeeks(item);
@@ -140,22 +134,31 @@
             }
         }
 
-        const start = readTime(item.startTime);
-        const end = readTime(item.endTIme) ?? readTime(item.endTime);
-        const time = runs.length === 1 && start !== null && end !== null && start < end ? [start, end] : null;
-        return runs.map(run => ({ name, teacher: asText(item.teacherName), position: asText(item.location), ...run, weeks, time }));
+        if (runs.length === 1) {
+            const [run] = runs;
+            const start = readTime(item.startTime);
+            const end = readTime(item.endTIme) ?? readTime(item.endTime);
+            const slotStart = slots?.[run.startSection - 1]?.startTime;
+            const slotEnd = slots?.[run.endSection - 1]?.endTime;
+            if (start && end && start < end && (start !== slotStart || end !== slotEnd)) {
+                Object.assign(run, { isCustomTime: true, customStartTime: start, customEndTime: end });
+            }
+        }
+        const teacher = asText(item.teacherName);
+        const position = asText(item.location);
+        return runs.map(run => ({ name, teacher, position, ...run, weeks }));
     }
 
-    function exportCourses(courses) {
+    function mergeCourses(courses) {
         const merged = new Map();
-        for (const { weeks, time, ...entry } of courses) {
-            if (time) {
-                const [start, end] = time.map(formatTime);
-                Object.assign(entry, { isCustomTime: true, customStartTime: start, customEndTime: end });
-            }
+        for (const { weeks, ...entry } of courses) {
             const key = JSON.stringify(entry);
-            if (!merged.has(key)) merged.set(key, { entry, weeks: new Set() });
-            for (const week of weeks) merged.get(key).weeks.add(week);
+            const existing = merged.get(key);
+            if (existing) {
+                for (const week of weeks) existing.weeks.add(week);
+            } else {
+                merged.set(key, { entry, weeks: new Set(weeks) });
+            }
         }
         return [...merged.values()]
             .map(({ entry, weeks }) => ({ ...entry, weeks: [...weeks].sort((a, b) => a - b) }))
@@ -192,9 +195,11 @@
         }
         const token = readToken();
         const get = (route, params, label, options) => request(token, route, params, label, options);
-        const terms = (await get("getXnxqList", {}, "学期列表"))
-            .filter(term => asText(term?.xnxq01id))
-            .map(term => ({ id: asText(term.xnxq01id), name: asText(term.xqmc) || asText(term.xnxq01id), current: asText(term.isdqxq) === "1" }));
+        const terms = [];
+        for (const item of await get("getXnxqList", {}, "学期列表")) {
+            const id = asText(item?.xnxq01id);
+            if (id) terms.push({ id, name: asText(item.xqmc) || id, current: asText(item.isdqxq) === "1" });
+        }
         const term = await choose("学期", terms, Math.max(0, terms.findIndex(option => option.current)));
         if (!term) return;
 
@@ -214,36 +219,33 @@
             get("student/curriculum", { ...query, week: "1" }, "第一周日期", calendarOptions),
             get("teachingWeek", { semester: term.id }, "教学周", calendarOptions)
         ]);
+        const campusTimes = Object.entries(timesByCampus).find(([name]) => campus.name.includes(name))?.[1];
+        const slots = campusTimes?.map(([startTime, endTime], i) => ({ number: i + 1, startTime, endTime }));
         const courses = timetable.flatMap(block => {
             if (!block || (block.item != null && !Array.isArray(block.item))) throw new Error("教务课表数据格式异常。");
-            return (block.item ?? []).flatMap(parseCourse);
+            return (block.item ?? []).flatMap(item => parseCourse(item, slots));
         });
         if (!courses.length) throw new Error("所选学期和校区没有可导入的排课记录。");
 
+        const imported = mergeCourses(courses);
         const numberedWeeks = calendar.map(row => Number(row?.week ?? row)).filter(Number.isInteger);
         const teachingWeeks = Math.max(calendar.length, ...numberedWeeks);
-        const totalWeeks = courses.reduce((latest, { weeks }) => Math.max(latest, weeks[weeks.length - 1]), teachingWeeks || defaultWeeks);
+        const totalWeeks = imported.reduce((latest, { weeks }) => Math.max(latest, weeks[weeks.length - 1]), teachingWeeks || defaultWeeks);
         if (totalWeeks > maxWeeks) throw new Error("教务系统返回的教学周数无效。");
         const semesterStartDate = startOfSemester(firstWeek);
         const config = { semesterStartDate, semesterTotalWeeks: totalWeeks, firstDayOfWeek: 1 };
-        const imported = exportCourses(courses);
-        const fallbackTimes = courses.some(course => !course.time)
-            ? Object.entries(fallbackTimesByCampus).find(([name]) => campus.name.includes(name))?.[1]
-            : undefined;
-        const fallbackSlots = fallbackTimes?.map(([startTime, endTime], index) => ({
-            number: index + 1, startTime, endTime
-        }));
         const weeksSummary = teachingWeeks ? `学期共 ${totalWeeks} 周。` : `教学周数待确认，本次按 ${totalWeeks} 周导入。`;
         const summary = [
             `${term.name} · ${campus.name}`,
             `共 ${imported.length} 条排课记录。${weeksSummary}`,
-            semesterStartDate ? `第一周周一为 ${semesterStartDate}。` : "导入后请在课表设置中确认开学日期。"
+            semesterStartDate ? `第一周周一为 ${semesterStartDate}。` : "导入后请在课表设置中确认开学日期。",
+            slots ? "将保存所选校区的作息表，时间与作息不符的课程保留教务给出的实际钟点。"
+                : "未匹配到校区作息，将保留已有作息。请核对缺少明确钟点的课程。"
         ];
-        if (fallbackSlots) summary.push("缺少明确钟点的课程按所选校区的默认作息显示。");
         if (!await bridge.showAlert("确认导入课表", summary.join("\n"), "导入")) return;
 
         saving = true;
-        if (fallbackSlots) await save("savePresetTimeSlots", fallbackSlots, "校区作息");
+        if (slots) await save("savePresetTimeSlots", slots, "校区作息");
         await save("saveCourseConfig", config, "学期配置");
         await save("saveImportedCourses", imported, "课程");
         native.showToast(`已导入 ${imported.length} 条排课记录。`);
