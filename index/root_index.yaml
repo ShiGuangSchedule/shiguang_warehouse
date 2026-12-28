@@ -1467,3 +1467,8 @@ schools:
     name: "中国社会科学院大学"
     initial: "Z"
     resource_folder: "UCASS"
+
+  - id: "GDSSPT"
+    name: "广东松山职业技术学院"
+    initial: "G"
+    resource_folder: "GDSSPT"

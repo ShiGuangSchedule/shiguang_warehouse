@@ -1,0 +1,9 @@
+# resources/GDSSPT/adapters.yaml
+adapters:
+  - adapter_id: "GDSSPT_01"
+    adapter_name: "广东松山职业技术学院教务系统"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "gdsspt.js"
+    import_url: "https://cas.gdsspt.edu.cn/lyuapServer/login?service=https%3A%2F%2Fjwc.gdsspt.edu.cn%2F"
+    maintainer: "mikabuka114514"
+    description: "广东松山职业技术学院强智教务系统（jsxsd）课表导入，支持统一身份认证登录后切换学期导入"
