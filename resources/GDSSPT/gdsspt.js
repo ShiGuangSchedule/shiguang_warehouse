@@ -3,6 +3,7 @@
 // 维护者：mikabuka114514
 
 const XSKB_URL = "https://jwc.gdsspt.edu.cn/jsxsd/xskb/xskb_list.do";
+const JXZL_URL = "https://jwc.gdsspt.edu.cn/jsxsd/jxzl/jxzl_query"; // 教学周历（开学日期 + 最大周次）
 
 // 依据 xskb_list.do 表头节次时间拆分（每两节 85 分钟 = 40 分钟 + 5 分钟课间 + 40 分钟）
 const PRESET_TIME_SLOTS = [
@@ -305,6 +306,61 @@ async function fetchXskbHtml(termValue, kbjcmsid) {
     return await res.text();
 }
 
+/**
+ * 参考仓库 wiki 强智 2020 后适配案例（XJIE_01）：
+ * 从教学周历页面（/jsxsd/jxzl/jxzl_query）获取指定学期的开学日期与最大周次
+ */
+async function fetchSemesterInfo(semesterId) {
+    if (!semesterId) return { startDate: null, totalWeeks: null };
+    try {
+        const res = await fetch(JXZL_URL, {
+            method: "POST",
+            credentials: "include",
+            headers: {
+                "Content-Type": "application/x-www-form-urlencoded"
+            },
+            body: new URLSearchParams({ xnxq01id: semesterId }).toString()
+        });
+        if (!res.ok) return { startDate: null, totalWeeks: null };
+
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const timetable = doc.getElementById("kbtable");
+        if (!timetable) return { startDate: null, totalWeeks: null };
+
+        const rows = Array.from(timetable.querySelectorAll("tr")).filter((r) =>
+            r.querySelector("td")
+        );
+        if (rows.length === 0) return { startDate: null, totalWeeks: null };
+
+        const firstDateCell = rows[0].querySelector("td[title]");
+        const title = (firstDateCell && firstDateCell.getAttribute("title")) || "";
+        const match = title.match(/^(\d{4})年(\d{1,2})月(\d{1,2})日?$/);
+        const isoMatch = !match ? title.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/) : null;
+        let startDate = null;
+        if (match) {
+            startDate = `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+        } else if (isoMatch) {
+            startDate = `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
+        }
+
+        let totalWeeks = null;
+        for (const row of rows) {
+            const firstTd = row.querySelector("td");
+            if (!firstTd) continue;
+            const n = parseInt(firstTd.textContent.trim(), 10);
+            if (!isNaN(n) && n > 0 && (totalWeeks === null || n > totalWeeks)) {
+                totalWeeks = n;
+            }
+        }
+
+        return { startDate, totalWeeks };
+    } catch (err) {
+        console.warn("[GDSSPT] 获取教学周历失败，跳过开学日期：", err);
+        return { startDate: null, totalWeeks: null };
+    }
+}
+
 async function runImport() {
     try {
         toast("正在读取教务课表信息...");
@@ -319,6 +375,9 @@ async function runImport() {
         }
 
         const { terms, selectedIndex, kbjcmsid } = parseFormMeta(html);
+        let selectedTermId =
+            terms[selectedIndex] && terms[selectedIndex].value ? terms[selectedIndex].value : "";
+
         if (terms.length > 0 && window.shiguangBridgePromise && window.shiguangBridgePromise.showSingleSelection) {
             const labels = terms.map((t) => t.label);
             const pickedIndex = await window.shiguangBridgePromise.showSingleSelection(
@@ -333,9 +392,12 @@ async function runImport() {
             }
 
             const chosenTerm = terms[pickedIndex];
-            if (chosenTerm && pickedIndex !== selectedIndex) {
-                toast(`正在获取 ${chosenTerm.label} 课表...`);
-                html = await fetchXskbHtml(chosenTerm.value, kbjcmsid);
+            if (chosenTerm) {
+                selectedTermId = chosenTerm.value;
+                if (pickedIndex !== selectedIndex) {
+                    toast(`正在获取 ${chosenTerm.label} 课表...`);
+                    html = await fetchXskbHtml(chosenTerm.value, kbjcmsid);
+                }
             }
         }
 
@@ -350,6 +412,9 @@ async function runImport() {
             return Math.max(max, localMax);
         }, 18);
 
+        const semesterInfo = await fetchSemesterInfo(selectedTermId);
+        const totalWeeks = Math.max(semesterInfo.totalWeeks || 0, maxWeek, 18);
+
         const coursesOk = await window.shiguangBridgePromise.saveImportedCourses(
             JSON.stringify(courses)
         );
@@ -362,16 +427,22 @@ async function runImport() {
             JSON.stringify(PRESET_TIME_SLOTS)
         );
 
-        await window.shiguangBridgePromise.saveCourseConfig(
-            JSON.stringify({
-                semesterTotalWeeks: Math.max(18, maxWeek),
-                defaultClassDuration: 40,
-                defaultBreakDuration: 5,
-                firstDayOfWeek: 1
-            })
-        );
+        const courseConfig = {
+            semesterTotalWeeks: totalWeeks,
+            defaultClassDuration: 40,
+            defaultBreakDuration: 5,
+            firstDayOfWeek: 1
+        };
+        if (semesterInfo.startDate) {
+            courseConfig.semesterStartDate = semesterInfo.startDate;
+        }
+        await window.shiguangBridgePromise.saveCourseConfig(JSON.stringify(courseConfig));
 
-        toast(`导入成功，共导入 ${courses.length} 条课程记录`);
+        toast(
+            semesterInfo.startDate
+                ? `导入成功，共 ${courses.length} 条课程（开学：${semesterInfo.startDate}）`
+                : `导入成功，共导入 ${courses.length} 条课程记录`
+        );
         window.shiguangBridge.notifyTaskCompletion();
     } catch (error) {
         console.error("[GDSSPT Import Error]", error);
