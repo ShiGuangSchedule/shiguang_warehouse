@@ -26,6 +26,14 @@ const FALLBACK_TIME_SLOTS = [
 ];
 
 /**
+ * 教务页面会改写 Array.prototype.filter / String.prototype.trim 等原生方法，
+ * 这里统一用不依赖被改写方法的方式处理字符串与数组。
+ */
+function safeTrim(value) {
+    return String(value == null ? '' : value).replace(/^\s+|\s+$/g, '');
+}
+
+/**
  * 合并连续节次、完全重复记录，并合并同节次的周次
  */
 function mergeAndDistinctCourses(courses) {
@@ -125,7 +133,7 @@ function parseWeeks(weekStr) {
     const segRegex = /(\d+)(?:\s*[-~]\s*(\d+))?\s*(?:[（(]?\s*([单双])\s*周?\s*[)）]?)?/g;
 
     for (const seg of segments) {
-        const s = seg.trim();
+        const s = safeTrim(seg);
         if (!s) continue;
         segRegex.lastIndex = 0;
         let m;
@@ -157,9 +165,20 @@ function parseWeeks(weekStr) {
  */
 function parseSections(jcs) {
     const text = String(jcs || '').replace(/节/g, '');
-    const nums = (text.match(/\d+/g) || []).map(Number).filter(n => !Number.isNaN(n) && n > 0);
+    const matches = text.match(/\d+/g) || [];
+    const nums = [];
+    for (let i = 0; i < matches.length; i++) {
+        const value = Number(matches[i]);
+        if (!Number.isNaN(value) && value > 0) nums.push(value);
+    }
     if (nums.length === 0) return [];
-    return [Math.min(...nums), Math.max(...nums)];
+    let start = nums[0];
+    let end = nums[0];
+    for (let i = 1; i < nums.length; i++) {
+        if (nums[i] < start) start = nums[i];
+        if (nums[i] > end) end = nums[i];
+    }
+    return [start, end];
 }
 
 /**
@@ -183,9 +202,9 @@ function parseJsonData(jsonData) {
         if (sections.length !== 2 || isNaN(day) || day < 1 || day > 7) continue;
 
         initialCourseList.push({
-            name: String(rawCourse.kcmc).trim(),
-            teacher: String(rawCourse.xm || '').trim(),
-            position: String(rawCourse.cdmc || '').trim(),
+            name: safeTrim(rawCourse.kcmc),
+            teacher: safeTrim(rawCourse.xm || ''),
+            position: safeTrim(rawCourse.cdmc || ''),
             day: day,
             startSection: sections[0],
             endSection: sections[1],
@@ -221,21 +240,29 @@ async function fetchAcademicOptions() {
         const parser = new DOMParser();
         const doc = parser.parseFromString(htmlText, "text/html");
 
-        const allYearOptions = Array.from(doc.querySelectorAll("#xnm option"))
-            .filter(opt => opt.value !== "")
-            .map(opt => ({
+        const allYearOptions = [];
+        const yearNodes = doc.querySelectorAll("#xnm option");
+        for (let i = 0; i < yearNodes.length; i++) {
+            const opt = yearNodes[i];
+            if (opt.value === "") continue;
+            allYearOptions.push({
                 value: opt.value,
-                text: opt.textContent.trim(),
+                text: safeTrim(opt.textContent),
                 selected: opt.selected
-            }));
+            });
+        }
 
-        const semesterOptions = Array.from(doc.querySelectorAll("#xqm option"))
-            .filter(opt => opt.value !== "")
-            .map(opt => ({
+        const semesterOptions = [];
+        const semesterNodes = doc.querySelectorAll("#xqm option");
+        for (let i = 0; i < semesterNodes.length; i++) {
+            const opt = semesterNodes[i];
+            if (opt.value === "") continue;
+            semesterOptions.push({
                 value: opt.value,
-                text: opt.textContent.trim(),
+                text: safeTrim(opt.textContent),
                 selected: opt.selected
-            }));
+            });
+        }
 
         if (allYearOptions.length === 0 || semesterOptions.length === 0) {
             return null;
