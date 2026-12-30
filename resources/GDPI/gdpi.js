@@ -91,7 +91,7 @@
   }
 
   function onTimetablePage() {
-    return String(window.location.pathname || '').indexOf('xskbcx_cxXskbcxIndex') >= 0;
+    return /xskbcx_cxXskbcxIndex/i.test(String(window.location.pathname || ''));
   }
 
   function readTermFromDoc(doc) {
