@@ -109,33 +109,30 @@ async function extractCourseTime() {
 
 // ========== 2. 获取课表原始数据 ==========
 async function getCourseData(totalWeeks) {
-    const allRaw = [];
-    const seen = new Set();
-
-    const weekRequests = [];
-    for (let zc = 1; zc <= totalWeeks; zc++) {
-        weekRequests.push(
-            api("https://jwxt.cap.edu.cn/jwapp/sys/kbapp/api/wdkbcx/getMyScheduleDetail.do", {
-                data: `${AppConfig.postData}&ZC=${zc}`,
-            }).then(res => {
-                const list = res?.datas?.getMyScheduleDetail?.arrangedList || [];
-                list.forEach(item => {
-                    // 更精确的去重键：课程名+教学班ID+星期+节次+周次字符串
-                    // 加上周次字符串可以避免同一门课在不同周被误判为重复
-                    const key = `${item.courseCode || item.courseName}|${item.teachClassId}|${item.dayOfWeek}|${item.beginSection}`;
-                    
-                    if (!seen.has(key)) {
-                        seen.add(key);
-                        allRaw.push(item);
-                    }
-                });
-            }).catch(e => {
-                console.warn(`第${zc}周请求失败:`, e.message);
-            })
-        );
+    async function fetchWeek(week) {
+        const res = await api("https://jwxt.cap.edu.cn/jwapp/sys/kbapp/api/wdkbcx/getMyScheduleDetail.do", {
+            data: `${AppConfig.postData}&ZC=${week}`,
+        });
+        const list = res?.datas?.getMyScheduleDetail?.arrangedList;
+        if ((res?.code != null && String(res.code) !== "0") || !Array.isArray(list)) {
+            throw new Error("教务系统未返回有效课表");
+        }
+        return list;
     }
 
-    await Promise.all(weekRequests);
+    const weekRequests = Array.from({ length: totalWeeks }, (_, index) => {
+        const week = index + 1;
+        return fetchWeek(week).catch(error => {
+            console.warn(`第${week}周请求失败，正在重试:`, error.message);
+            return fetchWeek(week);
+        });
+    });
+    const results = await Promise.allSettled(weekRequests);
+    const failedWeeks = results.flatMap((result, index) => result.status === "rejected" ? [index + 1] : []);
+    if (failedWeeks.length) {
+        throw new Error(`第${failedWeeks.join("、")}周课表获取失败，本次未导出，请稍后重试`);
+    }
+    const allRaw = results.flatMap(result => result.value);
     console.log(`获取到 ${allRaw.length} 条课程数据（含短期实验/实习）`);
     return allRaw;
 }
@@ -192,6 +189,11 @@ function parseWeeksDescription(desc) {
 // ========== 4. 从HTML片段中提取教师姓名 ==========
 function extractTeacherFromHTML(html) {
     if (!html) return null;
+    if (/\bdata-kblx\s*=/i.test(html)) {
+        const teacherLinks = html.matchAll(/<a\b[^>]*\sdata-kblx\s*=\s*["']02["'][^>]*>([^<]+)<\/a>/gi);
+        const names = Array.from(teacherLinks, match => match[1].trim());
+        return [...new Set(names.filter(Boolean))].join(' ') || null;
+    }
     const match = html.match(/<a[^>]*>([^<]+)<\/a>/);
     return match ? match[1].trim() : null;
 }
@@ -208,7 +210,11 @@ function extractExtraLocation(htmlText, campusName, teacher) {
     // 去掉开头的周次描述
     clean = clean.replace(/^\d+(-\d+)?周\s*/, '');
     // 去掉教师姓名（如果传入）
-    if (teacher) clean = clean.replace(new RegExp(teacher, 'g'), '');
+    if (teacher) {
+        for (const name of teacher.split(' ')) {
+            if (name) clean = clean.split(name).join('');
+        }
+    }
     // 清理多余空格
     clean = clean.replace(/\s+/g, ' ').trim();
     return clean;
@@ -294,6 +300,7 @@ function parseCourseItem(item) {
 // ========== 6. 聚合所有课程并映射小节编号 ==========
 function parseAllCourses(rawArrangedList, sectionList) {
     const allCourses = [];
+    const seen = new Set();
 
     if (!rawArrangedList || !Array.isArray(rawArrangedList)) {
         return { courses: [], timeSlots: [] };
@@ -328,7 +335,14 @@ function parseAllCourses(rawArrangedList, sectionList) {
         };
 
         const courses = parseCourseItem(correctedItem);
-        allCourses.push(...courses);
+        for (const course of courses) {
+            // 拆出周次明细后，再对同一教学班的完整导出记录去重。
+            const key = JSON.stringify([item.courseCode, item.teachClassId, course]);
+            if (!seen.has(key)) {
+                seen.add(key);
+                allCourses.push(course);
+            }
+        }
     });
 
     // 时间槽直接使用 sectionList，编号保持 1,2,3...
