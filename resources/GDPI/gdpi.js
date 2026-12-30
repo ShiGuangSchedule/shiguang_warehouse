@@ -196,9 +196,19 @@
   // ---------------- 主流程 ----------------
 
   async function runImportFlow() {
+    if (String(window.location.hostname || '').toLowerCase().indexOf('jwgl.gdpi.edu.cn') < 0) {
+      await window.shiguangBridgePromise.showAlert(
+        '请先进入教务系统',
+        '学校已关闭教务本地密码登录。请先在服务大厅（ehall.ougd.cn）用学号密码登录，' +
+          '进入「理工教务管理系统 → 进入服务」，再打开「信息查询 → 个人课表查询」并显示出周课表，然后执行导入。',
+        '确定'
+      );
+      return;
+    }
+
     var confirmed = await window.shiguangBridgePromise.showAlert(
       '广东理工职业学院课表导入',
-      '请先登录教务系统，打开「信息查询 → 个人课表查询」并显示出周课表，再点下面的按钮。\n\n' +
+      '请先通过服务大厅进入教务系统，打开「信息查询 → 个人课表查询」并显示出周课表，再点下面的按钮。\n\n' +
         '导入只读取课表，不会修改教务系统里的任何数据。',
       '开始导入'
     );
