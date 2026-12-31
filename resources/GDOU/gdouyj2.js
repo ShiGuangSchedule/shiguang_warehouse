@@ -720,9 +720,10 @@ async function importPresetTimeSlots() {
 
     try {
         await window.shiguangBridgePromise.savePresetTimeSlots(JSON.stringify(TimeSlots));
+        return true;
     } catch (error) {
         console.warn("JS: 预设时间段导入失败:", error);
-        showToast("预设时间段导入失败，可稍后手动设置。");
+        showToast("课程已保存，作息导入失败，请手动设置。");
     }
 }
 
@@ -824,13 +825,16 @@ async function runImportFlow() {
         if (startDate) config.semesterStartDate = startDate;
     }
 
+    for (const course of courses) {
+        for (const week of course.weeks) config.semesterTotalWeeks = Math.max(config.semesterTotalWeeks, week);
+    }
     const configSaved = await saveCourseConfig(config);
     if (!configSaved) return;
 
     const coursesSaved = await saveCourses(courses);
     if (!coursesSaved) return;
 
-    await importPresetTimeSlots();
+    if (!await importPresetTimeSlots()) return;
 
     const tip = courses.length === 1 ? "1 门课程" : `${courses.length} 个课程时段`;
     showToast(`导入完成，共 ${tip}。部分课程可能缺失，可手动补录。`);
