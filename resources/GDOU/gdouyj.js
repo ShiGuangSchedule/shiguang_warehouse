@@ -3,7 +3,7 @@
  * @date 2026-7-30
  * @author Mccurtain (原始 GDOU 适配)
  * @adapted-by Yihe-ng (阳江校区作息与适配)
- * @version 1.2
+ * @version 1.4
  *
  * @note 教务系统已关闭外网直连，现行入口为学校提供的零信任地址
  *       （https://wfw.gdou.edu.cn/https://jw.gdou.edu.cn/），校内外均可访问。
@@ -13,92 +13,58 @@
 (function () {
 
 /**
- * 节次与周次合并去重函数。
+ * 逐周合并节次与周次，保留学分及阳江特殊作息边界。
  * @param {Array<Object>} courses 原始解析课程数组
  * @returns {Array<Object>} 合并去重后的课程数组
  */
 function mergeAndDistinctCourses(courses) {
-    if (!Array.isArray(courses) || courses.length <= 1) return courses;
-
-    const list = courses.map(course => ({
-        ...course,
-        name: course.name || '',
-        teacher: course.teacher || '',
-        position: course.position || '',
-        weeks: Array.isArray(course.weeks) ? [...course.weeks].sort((a, b) => a - b) : []
-    }));
-
-    // 阶段 1：合并相同课程、星期、周次下的连续节次和重复记录。
-    list.sort((a, b) =>
-        a.name.localeCompare(b.name) ||
-        a.teacher.localeCompare(b.teacher) ||
-        a.position.localeCompare(b.position) ||
-        (a.day || 0) - (b.day || 0) ||
-        a.weeks.join(',').localeCompare(b.weeks.join(',')) ||
-        (a.startSection || 0) - (b.startSection || 0)
-    );
-
-    const sectionMerged = [];
-    let current = list[0];
-
-    for (let i = 1; i < list.length; i++) {
-        const next = list[i];
-        const sameCourseAndWeeks =
-            current.name === next.name &&
-            current.teacher === next.teacher &&
-            current.position === next.position &&
-            current.day === next.day &&
-            current.weeks.join(',') === next.weeks.join(',');
-        const isContinuous = current.endSection + 1 === next.startSection;
-        const isDuplicate = current.startSection === next.startSection &&
-            current.endSection === next.endSection;
-
-        if (sameCourseAndWeeks && isContinuous) {
-            current.endSection = next.endSection;
-        } else if (sameCourseAndWeeks && isDuplicate) {
-            continue;
-        } else {
-            sectionMerged.push(current);
-            current = next;
+    if (!Array.isArray(courses)) return courses;
+    const groups = new Map();
+    for (const course of courses) {
+        // 学分不同的记录分别保留，避免去重时任意选择其中一个值。
+        // 原本跨越特殊时间块的长课保留原有时间表达，避免新增自定义时间。
+        const crossesSpecialBlock = Boolean(course.position) && !course.position.includes('慎思楼') &&
+            course.startSection <= 3 && course.endSection >= 4 &&
+            (course.startSection < 3 || course.endSection > 4);
+        const key = JSON.stringify([course.name || '', course.teacher || '',
+            course.position || '', course.day, course.credit ?? null, crossesSpecialBlock]);
+        if (!groups.has(key)) groups.set(key, { course, weeks: new Map(), crossesSpecialBlock });
+        const group = groups.get(key);
+        for (const week of new Set(course.weeks)) {
+            if (!group.weeks.has(week)) group.weeks.set(week, new Set());
+            for (let section = course.startSection; section <= course.endSection; section++) {
+                group.weeks.get(week).add(section);
+            }
         }
     }
-    sectionMerged.push(current);
-
-    // 阶段 2：合并相同节次下分段返回的周次。
-    sectionMerged.sort((a, b) =>
-        a.name.localeCompare(b.name) ||
-        a.teacher.localeCompare(b.teacher) ||
-        a.position.localeCompare(b.position) ||
-        (a.day || 0) - (b.day || 0) ||
-        (a.startSection || 0) - (b.startSection || 0) ||
-        (a.endSection || 0) - (b.endSection || 0)
-    );
-
     const result = [];
-    let currentCourse = sectionMerged[0];
-
-    for (let i = 1; i < sectionMerged.length; i++) {
-        const nextCourse = sectionMerged[i];
-        const sameCourseAndSection =
-            currentCourse.name === nextCourse.name &&
-            currentCourse.teacher === nextCourse.teacher &&
-            currentCourse.position === nextCourse.position &&
-            currentCourse.day === nextCourse.day &&
-            currentCourse.startSection === nextCourse.startSection &&
-            currentCourse.endSection === nextCourse.endSection;
-
-        if (sameCourseAndSection) {
-            currentCourse.weeks = Array.from(new Set([
-                ...currentCourse.weeks,
-                ...nextCourse.weeks
-            ])).sort((a, b) => a - b);
-        } else {
-            result.push(currentCourse);
-            currentCourse = nextCourse;
+    for (const { course, weeks, crossesSpecialBlock } of groups.values()) {
+        const patterns = new Map();
+        for (const [week, sectionSet] of weeks) {
+            const sections = [...sectionSet].sort((a, b) => a - b);
+            // 完整的非慎思楼 3-4 节单独保留，供特殊作息处理使用。
+            const preserveSpecialBlock = !crossesSpecialBlock && Boolean(course.position) &&
+                !course.position.includes('慎思楼') && sectionSet.has(3) && sectionSet.has(4);
+            let start = sections[0];
+            for (let i = 0; i < sections.length; i++) {
+                const end = sections[i];
+                const boundary = preserveSpecialBlock && (end === 2 || end === 4);
+                if (i === sections.length - 1 || sections[i + 1] !== end + 1 || boundary) {
+                    const signature = JSON.stringify([start, end]);
+                    if (!patterns.has(signature)) {
+                        patterns.set(signature, { ...course, startSection: start,
+                            endSection: end, weeks: [] });
+                    }
+                    patterns.get(signature).weeks.push(week);
+                    start = sections[i + 1];
+                }
+            }
+        }
+        for (const item of patterns.values()) {
+            item.weeks.sort((a, b) => a - b);
+            result.push(item);
         }
     }
-    result.push(currentCourse);
-
     return result;
 }
 
@@ -107,46 +73,25 @@ function mergeAndDistinctCourses(courses) {
  * 兼容格式："1-16周"、"6周"、"第6周"、"1-8周(单)"、"1-10周(双)"、"1-5周,9周"
  */
 function parseWeeks(weekStr) {
-    if (!weekStr) return [];
-
-    const normalizedWeekStr = String(weekStr).replace(/，/g, ',');
-    const weekSets = normalizedWeekStr.split(',');
-    let weeks = [];
-
-    for (const set of weekSets) {
-        const trimmedSet = set.trim();
-
-        const rangeMatch = trimmedSet.match(/(\d+)\s*-\s*(\d+)\s*周?/);
-        const singleMatch = trimmedSet.match(/^(?:第\s*)?(\d+)\s*周?/); // 匹配单个周次，包括调课返回的“第N周”
-
-        let start = 0;
-        let end = 0;
-        let processed = false;
-
-        if (rangeMatch) { // 范围, 如 "1-5周"
-            start = Number(rangeMatch[1]);
-            end = Number(rangeMatch[2]);
-            processed = true;
-        } else if (singleMatch) { // 单个周, 如 "6周"
-            start = end = Number(singleMatch[1]);
-            processed = true;
-        }
-
-        if (processed && start >= 1 && end >= start) {
-            // 确定单双周
-            const isSingle = trimmedSet.includes('(单)');
-            const isDouble = trimmedSet.includes('(双)');
-
-            for (let w = start; w <= end; w++) {
-                if (isSingle && w % 2 === 0) continue; // 单周跳过偶数
-                if (isDouble && w % 2 !== 0) continue; // 双周跳过奇数
-                weeks.push(w);
-            }
+    if (weekStr == null) return [];
+    const normalized = String(weekStr).trim().replace(/^周数\s*[:：]\s*/, '')
+        .replace(/（/g, '(').replace(/）/g, ')');
+    const weeks = new Set();
+    for (const part of normalized.split(/[,，、;；]/)) {
+        if (!part.trim()) continue;
+        const match = part.trim().match(/^(?:第\s*)?(\d+)(?:\s*[-~～至—–]\s*(?:第\s*)?(\d+))?\s*周?\s*(?:\(\s*([单双])(?:周)?\s*\))?$/);
+        // 任一片段无法识别时，不返回看似完整的部分周次。
+        if (!match) return [];
+        const start = Number(match[1]);
+        const end = Number(match[2] || match[1]);
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) return [];
+        for (let week = start; week <= end; week++) {
+            if (match[3] === '单' && week % 2 === 0) continue;
+            if (match[3] === '双' && week % 2 !== 0) continue;
+            weeks.add(week);
         }
     }
-
-    // 去重并排序
-    return [...new Set(weeks)].sort((a, b) => a - b);
+    return [...weeks].sort((a, b) => a - b);
 }
 
 /**
@@ -222,7 +167,7 @@ function parseCredit(value) {
 /**
  * 解析正方 v9 课表查询接口返回的 JSON 数据。
  */
-function parseJsonData(jsonData) {
+function parseJsonData(jsonData, diagnostics = { unplaced: 0, invalid: 0 }) {
     console.log("JS: parseJsonData 正在解析 JSON 数据...");
 
     // 正方 v9 个人课表数据放在 kbList 字段中
@@ -236,12 +181,22 @@ function parseJsonData(jsonData) {
 
     for (const rawCourse of rawCourseList) {
         if (!rawCourse || typeof rawCourse !== 'object') {
+            diagnostics.invalid++;
+            continue;
+        }
+        if (!rawCourse.kcmc || !String(rawCourse.kcmc).trim()) {
+            diagnostics.invalid++;
             continue;
         }
 
-        // 课程名、星期、节次和周次是解析所必需的；教师或教室为空时仍保留课程。
-        if (!rawCourse.kcmc || rawCourse.xqj == null ||
-            rawCourse.jcs == null || rawCourse.zcd == null) {
+        // 无星期或节次的记录单独统计，教师或教室为空时仍保留课程。
+        if (rawCourse.xqj == null || String(rawCourse.xqj).trim() === '' ||
+            rawCourse.jcs == null || String(rawCourse.jcs).trim() === '') {
+            diagnostics.unplaced++;
+            continue;
+        }
+        if (rawCourse.zcd == null) {
+            diagnostics.invalid++;
             continue;
         }
 
@@ -249,11 +204,13 @@ function parseJsonData(jsonData) {
 
         // 周次有效性检查
         if (weeksArray.length === 0) {
+            diagnostics.invalid++;
             continue;
         }
 
         const sectionRange = parseSectionRange(rawCourse.jcs);
         if (!sectionRange) {
+            diagnostics.invalid++;
             console.warn(`JS: 跳过无法解析节次的课程：${rawCourse.kcmc}`);
             continue;
         }
@@ -261,14 +218,19 @@ function parseJsonData(jsonData) {
         const day = Number(rawCourse.xqj); // xqj: 星期几 (周一为1, 周日为7)
 
         // 数字有效性检查
-        if (isNaN(day) || day < 1 || day > 7) {
+        if (!Number.isInteger(day) || day < 1 || day > 7) {
+            diagnostics.invalid++;
             continue;
         }
 
+        // 正方的 lh 为楼栋名。教室字段仅含房号或为空时补全楼栋。
+        const building = String(rawCourse.lh ?? '').trim();
+        const room = String(rawCourse.cdmc ?? '').trim();
+        const position = building && !room.includes(building) ? (building + " " + room).trim() : room;
         initialCourseList.push({
             name: String(rawCourse.kcmc).trim(),
             teacher: rawCourse.xm == null ? '' : String(rawCourse.xm).trim(),
-            position: rawCourse.cdmc == null ? '' : String(rawCourse.cdmc).trim(),
+            position,
             day: day,
             startSection: sectionRange.startSection,
             endSection: sectionRange.endSection,
@@ -288,15 +250,6 @@ function parseJsonData(jsonData) {
 
     console.log(`JS: JSON 数据解析与合并完成，共找到 ${finalCourseList.length} 门课程。`);
     return finalCourseList;
-}
-
-async function promptUserToStart() {
-    console.log("JS: 流程开始：显示公告。");
-    return await window.shiguangBridgePromise.showAlert(
-        "广东海洋大学阳江校区教务系统课表导入",
-        "请确认页面上的学年和学期，再按提示导入课程。\n\n如果登录后页面显示不全，下次登录前可点右上角菜单，选择“电脑模式”。",
-        "好的，开始导入"
-    );
 }
 
 /**
@@ -349,118 +302,11 @@ function isOnTimetablePage() {
 }
 
 function getCurrentPageAcademicOptions() {
-    const frame = typeof document !== "undefined"
-        ? document.getElementById("gdouyj-timetable-frame")
-        : null;
-    if (frame) {
-        try {
-            return parseAcademicOptionsFromDocument(frame.contentDocument);
-        } catch (error) {
-            return null;
-        }
-    }
     if (!isOnTimetablePage() || typeof document === "undefined" || !document.querySelector) {
         return null;
     }
 
     return parseAcademicOptionsFromDocument(document);
-}
-
-/**
- * WFW 移动门户生成的代理前缀会使页面资源跳转到登录页。
- * 只修正本校 WFW 前缀，保留学校原页面和原查询逻辑。
- */
-function normalizeWfwPageHtml(html, origin) {
-    const prefix = `${origin}/https://jw.gdou.edu.cn`;
-    const escapedPrefix = prefix.replace(/\//g, "\\/");
-    const escapedOrigin = origin.replace(/\//g, "\\/");
-    return html.split(prefix).join(origin).split(escapedPrefix).join(escapedOrigin);
-}
-
-async function prepareWfwTimetableHtml(html, origin) {
-    const page = new DOMParser().parseFromString(normalizeWfwPageHtml(html, origin), "text/html");
-    for (const existing of Array.from(page.querySelectorAll("base"))) existing.remove();
-    const base = page.createElement("base");
-    base.href = `${origin}/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default`;
-    page.head.prepend(base);
-    // 顺序获取原站依赖，避免 WFW 同时加载大量资源时返回 503 后留下半成品页面。
-    for (const script of Array.from(page.querySelectorAll("script[src]"))) {
-        const url = new URL(script.getAttribute("src"), `${origin}/`);
-        if (url.origin !== origin) throw new Error("课表页包含非同源脚本，已停止打开");
-        let response;
-        for (let attempt = 0; attempt < 3; attempt++) {
-            response = await fetch(url.href, { credentials: "include", cache: "no-store" });
-            if (response.status !== 503) break;
-            if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 500));
-        }
-        if (!response.ok) throw new Error(`页面资源加载失败：${url.pathname}，HTTP ${response.status}`);
-        const type = response.headers.get("content-type") || "";
-        if (!/(?:javascript|ecmascript)/i.test(type)) {
-            throw new Error("页面资源未返回脚本，请重新登录");
-        }
-        const code = normalizeWfwPageHtml(await response.text(), origin);
-        script.removeAttribute("src");
-        script.removeAttribute("async");
-        script.removeAttribute("defer");
-        script.textContent = code.replace(/<\/script/gi, "<\\/script");
-    }
-    return `<!doctype html>\n${page.documentElement.outerHTML}`;
-}
-
-async function openTimetableFromMobilePortal() {
-    if (window.location.hostname !== "wfw.gdou.edu.cn" ||
-        window.location.pathname !== "/xtgl/index_cxAllApp.html" ||
-        document.getElementById("gdouyj-timetable-frame")) {
-        return false;
-    }
-
-    const confirmed = await window.shiguangBridgePromise.showAlert(
-        "打开课表",
-        "这里暂时看不到课表。点“打开课表”后，请确认页面上的学年和学期，再点一次拾光的“导入”按钮保存课程。",
-        "打开课表"
-    );
-    if (!confirmed) return true;
-
-    try {
-        const url = buildScheduleUrl("xskbcx_cxXskbcxIndex.html", "gnmkdm=N2151&layout=default");
-        const response = await fetch(url, { credentials: "include" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const html = await response.text();
-        const parsed = new DOMParser().parseFromString(html, "text/html");
-        if (!parseAcademicOptionsFromDocument(parsed)) {
-            throw new Error("未取得个人课表页面，请重新登录；必要时在登录前切换电脑模式");
-        }
-        window.shiguangBridge.showToast("正在加载个人课表页面，请稍候...");
-        const preparedHtml = await prepareWfwTimetableHtml(html, window.location.origin);
-
-        const panel = document.createElement("div");
-        panel.id = "gdouyj-timetable-panel";
-        panel.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;background:white";
-        const toolbar = document.createElement("div");
-        toolbar.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#087ebc;color:white;font:16px sans-serif";
-        const label = document.createElement("span");
-        label.textContent = "确认学年学期后，再点“导入”";
-        const close = document.createElement("button");
-        close.textContent = "返回";
-        close.type = "button";
-        const previousTitle = document.title;
-        close.onclick = () => {
-            panel.remove();
-            document.title = previousTitle;
-        };
-        toolbar.append(label, close);
-        const frame = document.createElement("iframe");
-        frame.id = "gdouyj-timetable-frame";
-        frame.title = "广东海洋大学个人课表查询";
-        frame.style.cssText = "flex:1;min-height:0;width:100%;border:0;background:white";
-        frame.srcdoc = preparedHtml;
-        panel.append(toolbar, frame);
-        document.body.appendChild(panel);
-        document.title = "个人课表查询";
-    } catch (error) {
-        window.shiguangBridge.showToast(`打开课表页面失败：${error.message}`);
-    }
-    return true;
 }
 
 /**
@@ -698,7 +544,16 @@ async function fetchAndParseCourses(academicYear, semesterCode) {
             return null;
         }
 
-        const parsedCourses = parseJsonData(jsonData);
+        const diagnostics = { unplaced: 0, invalid: 0 };
+        const parsedCourses = parseJsonData(jsonData, diagnostics);
+        if (diagnostics.unplaced || diagnostics.invalid) {
+            const confirmed = await window.shiguangBridgePromise.showAlert(
+                '课表解析提示',
+                `未排星期或节次的记录：${diagnostics.unplaced} 条。\n无法识别的排课记录：${diagnostics.invalid} 条。\n请核对导入结果，必要时手动补录。`,
+                '继续'
+            );
+            if (!confirmed) return null;
+        }
         if (parsedCourses.length === 0) {
             window.shiguangBridge.showToast("课表数据为空或解析失败，请确认所选学年学期。");
             return null;
@@ -706,6 +561,7 @@ async function fetchAndParseCourses(academicYear, semesterCode) {
 
         return {
             courses: parsedCourses,
+            diagnostics,
             // CourseConfigJsonModel（wiki 1.3）：所有字段可选，未提供则用默认值。
             // GDOU 各节课间隔不统一，因此用 TimeSlot 节次表达时间。
             config: {
@@ -715,14 +571,14 @@ async function fetchAndParseCourses(academicYear, semesterCode) {
         };
     } catch (e) {
         console.error("JS: 获取课表失败:", e);
-        window.shiguangBridge.showToast("获取课表失败：请确认已在教务系统登录并停留在个人课表页，且登录状态未过期。");
+        window.shiguangBridge.showToast("获取课表失败：请确认已登录教务系统，或打开个人课表页后重试。");
         return null;
     }
 }
 
 async function saveCourses(parsedCourses) {
-    window.shiguangBridge.showToast(`正在保存 ${parsedCourses.length} 门课程...`);
-    console.log(`JS: 尝试保存 ${parsedCourses.length} 门课程...`);
+    window.shiguangBridge.showToast(`正在保存 ${parsedCourses.length} 条记录...`);
+    console.log(`JS: 尝试保存 ${parsedCourses.length} 条记录...`);
     try {
         await window.shiguangBridgePromise.saveImportedCourses(JSON.stringify(parsedCourses, null, 2));
         console.log("JS: 课程保存成功！");
@@ -755,9 +611,9 @@ async function importPresetTimeSlots(timeSlots) {
         try {
             await window.shiguangBridgePromise.savePresetTimeSlots(JSON.stringify(timeSlots));
             window.shiguangBridge.showToast("预设时间段导入成功！");
-            console.log("JS: 预设时间段导入成功。");
+            return true;
         } catch (error) {
-            window.shiguangBridge.showToast("导入时间段失败: " + error.message);
+            window.shiguangBridge.showToast("课程已保存，作息导入失败，请手动设置：" + error.message);
             console.error('JS: Save Time Slots Error:', error);
         }
     } else {
@@ -766,22 +622,206 @@ async function importPresetTimeSlots(timeSlots) {
     }
 }
 
-async function runImportFlow() {
-    // 首次在异常移动门户执行时只打开查询页，保留用户核对与选择学期的机会。
-    if (await openTimetableFromMobilePortal()) return;
-    const alertConfirmed = await promptUserToStart();
-    if (!alertConfirmed) {
-        window.shiguangBridge.showToast("用户取消了导入。");
-        console.log("JS: 用户取消了导入流程。");
-        return;
+// 考试导入沿用主校区 gdou.js（#994），使用阳江通道的代理路径。
+const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * 解析考试起止时间（如 "09:00-11:00"、"2027-01-12(09:00-11:00)"、"9:00:00~11:00:00"）
+ * 成功返回 { startTime, endTime }（HH:mm），失败返回 null
+ */
+function parseExamTimeRange(...candidates) {
+    for (const raw of candidates) {
+        const text = String(raw || "").trim();
+        if (!text) continue;
+        const match = text.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*[-~～–—至]\s*(\d{1,2}):(\d{2})(?::\d{2})?/);
+        if (!match) continue;
+
+        const startTime = `${match[1].padStart(2, "0")}:${match[2]}`;
+        const endTime = `${match[3].padStart(2, "0")}:${match[4]}`;
+        if (!TIME_PATTERN.test(startTime) || !TIME_PATTERN.test(endTime)) continue;
+        if (startTime >= endTime) continue;
+
+        return { startTime, endTime };
+    }
+    return null;
+}
+
+/**
+ * 基于开学日期计算考试所在周次和星期（使用 UTC 计算，避免时区偏差）
+ * 若开学日期不是周一，以第 1 周所在周一为基准对齐周次与星期
+ */
+function resolveExamWeekAndDay(examDateStr, semesterStartDate) {
+    const parseUtc = str => {
+        const m = String(str || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!m) return null;
+        const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        return new Date(ms).toISOString().slice(0, 10) === str ? ms : null;
+    };
+
+    const examMs = parseUtc(examDateStr);
+    const startMs = parseUtc(semesterStartDate);
+    if (examMs === null || startMs === null) return null;
+
+    const DAY_MS = 86400000;
+    const startDow = new Date(startMs).getUTCDay() || 7; // 1=周一 ... 7=周日
+    const week1MondayMs = startMs - (startDow - 1) * DAY_MS;
+    const diffDays = Math.floor((examMs - week1MondayMs) / DAY_MS);
+    if (diffDays < 0) return null;
+
+    return {
+        week: Math.floor(diffDays / 7) + 1,
+        day: (diffDays % 7) + 1
+    };
+}
+
+/**
+ * 将正方考试查询接口返回的行转换为课表课程对象（名称格式：[考试]考试科目）
+ */
+function parseExamItemsToCourses(items, semesterStartDate) {
+    if (!Array.isArray(items) || items.length === 0 || !semesterStartDate) return [];
+
+    const seen = new Set();
+    const exams = [];
+
+    for (const raw of items) {
+        if (!raw || typeof raw !== "object") continue;
+
+        const rawSubject = raw.kcmc == null ? "" : String(raw.kcmc).trim();
+        const fallbackTitle = raw.ksmc == null ? "" : String(raw.ksmc).trim();
+        const subject = rawSubject || fallbackTitle;
+        if (!subject) continue;
+
+        const examDate = normalizeStartDate(raw.ksrq) || normalizeStartDate(raw.kssj) || normalizeStartDate(raw.ksqssj);
+        const timeRange = parseExamTimeRange(raw.kssj, raw.ksqssj, raw.ksrq);
+        if (!examDate || !timeRange) continue;
+
+        const weekDay = resolveExamWeekAndDay(examDate, semesterStartDate);
+        if (!weekDay) continue;
+
+        const room = String(raw.cdmc || raw.cdxqmc || "").trim();
+        const seat = String(raw.zwh || raw.zwxh || "").trim();
+        const position = seat ? `${room} ${seat}号座`.trim() : room;
+        const examLabel = String(raw.ksmc || raw.ksxz || "").trim();
+        const teacher = examLabel && examLabel !== subject ? examLabel : "";
+
+        const course = {
+            name: `[考试]${subject}`,
+            teacher,
+            position,
+            day: weekDay.day,
+            weeks: [weekDay.week],
+            isCustomTime: true,
+            customStartTime: timeRange.startTime,
+            customEndTime: timeRange.endTime
+        };
+
+        const dedupeKey = `${course.name}|${course.position}|${course.day}|${weekDay.week}|${course.customStartTime}|${course.customEndTime}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+
+        exams.push(course);
     }
 
-    const selection = await selectAcademicYearAndSemester();
-    if (!selection) {
-        window.shiguangBridge.showToast("导入已取消。");
-        console.log("JS: 获取学年学期失败/取消，流程终止。");
+    return exams;
+}
+
+/**
+ * 查询本学期考试安排
+ * 失败返回 null（不阻断主课表导入）；无考试返回 []
+ */
+async function fetchExamsAsCourses(academicYear, semesterCode, semesterStartDate) {
+    if (!semesterStartDate) return [];
+
+    const url = `${window.location.origin}${getScheduleBase()}/kwgl/kscx_cxXsksxxIndex.html?doType=query&gnmkdm=N358105`;
+    const pageSize = 100;
+    const maxPages = 5;
+    const allItems = [];
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+
+    try {
+        for (let page = 1; page <= maxPages; page++) {
+            const body = [
+                `xnm=${encodeURIComponent(academicYear)}`,
+                `xqm=${encodeURIComponent(semesterCode)}`,
+                "ksmcdmb_id=",
+                "kch=",
+                "kc=",
+                "ksrq=",
+                "kkbm_id=",
+                `queryModel.showCount=${pageSize}`,
+                `queryModel.currentPage=${page}`,
+                "queryModel.sortName=",
+                "queryModel.sortOrder=asc"
+            ].join("&");
+
+            const response = await fetch(url, {
+                signal: controller.signal,
+                method: "POST",
+                headers: {
+                    "accept": "application/json, text/javascript, */*; q=0.01",
+                    "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                    "x-requested-with": "XMLHttpRequest"
+                },
+                body,
+                credentials: "include"
+            });
+
+            if (!response.ok) return null;
+
+            const rawText = await response.text();
+            let jsonData;
+            try {
+                jsonData = JSON.parse(rawText);
+            } catch (parseError) {
+                return null;
+            }
+
+            if (!jsonData || !Array.isArray(jsonData.items)) return null;
+
+            allItems.push(...jsonData.items);
+
+            const totalRaw = jsonData.totalCount != null ? jsonData.totalCount : jsonData.totalResult;
+            const total = /^\d+$/.test(String(totalRaw == null ? "" : totalRaw).trim())
+                ? Number(String(totalRaw).trim())
+                : 0;
+
+            if (total ? allItems.length >= total : jsonData.items.length < pageSize) break;
+            if (!jsonData.items.length || page === maxPages) return null;
+        }
+
+        const exams = parseExamItemsToCourses(allItems, semesterStartDate);
+        if (exams.length < allItems.length) {
+            window.shiguangBridge.showToast("部分考试记录重复或信息不完整，请核对考试安排。");
+        }
+        return exams;
+    } catch (e) {
+        return null;
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+// ==================== 交互 ====================
+
+/**
+ * 询问是否将本学期考试安排一并导入为课程（名称：[考试]考试科目）
+ */
+async function promptIncludeExams() {
+    return await window.shiguangBridgePromise.showAlert(
+        "导入考试安排",
+        "是否同时导入本学期的考试安排？\n考试将以“[考试]考试科目”的形式显示在对应日期。",
+        "导入考试"
+    );
+}
+
+async function runImportFlow() {
+    if (!["wfw.gdou.edu.cn", "jw.gdou.edu.cn"].includes(window.location.hostname)) {
+        window.shiguangBridge.showToast("请先完成登录，返回海大教务系统后再导入。");
         return;
     }
+    const selection = await selectAcademicYearAndSemester();
+    if (!selection) return;
     const { academicYear, semesterCode } = selection;
     console.log(`JS: 已确定学年学期：${academicYear}，学期码：${semesterCode}`);
 
@@ -790,9 +830,25 @@ async function runImportFlow() {
         console.log("JS: 课程获取或解析失败，流程终止。");
         return;
     }
-    const { courses, config } = result;
+    const { courses, config, diagnostics } = result;
 
-    const saveResult = await saveCourses(courses);
+    let exams = [];
+    if (!config.semesterStartDate) {
+        window.shiguangBridge.showToast("未获取到开学日期，已跳过考试导入。");
+    } else if (await promptIncludeExams()) {
+        const result = await fetchExamsAsCourses(academicYear, semesterCode, config.semesterStartDate);
+        if (result === null) {
+            window.shiguangBridge.showToast("考试查询失败，继续导入课表。");
+        } else {
+            exams = result;
+            if (!exams.length) window.shiguangBridge.showToast("未读取到可导入的考试。");
+        }
+    }
+    const records = courses.concat(exams);
+    for (const record of records) {
+        for (const week of record.weeks) config.semesterTotalWeeks = Math.max(config.semesterTotalWeeks, week);
+    }
+    const saveResult = await saveCourses(records);
     if (!saveResult) {
         console.log("JS: 课程保存失败，流程终止。");
         return;
@@ -810,9 +866,12 @@ async function runImportFlow() {
         return;
     }
 
-    await importPresetTimeSlots(TimeSlots);
+    if (!await importPresetTimeSlots(TimeSlots)) return;
 
-    window.shiguangBridge.showToast(`课程导入成功，共导入 ${courses.length} 门课程！`);
+    const skipped = diagnostics.unplaced + diagnostics.invalid;
+    window.shiguangBridge.showToast(`课程导入完成，共 ${courses.length} 个课程时段。` +
+        (exams.length ? `另导入 ${exams.length} 场考试。` : "") +
+        (skipped ? `有 ${skipped} 条记录未导入，请核对。` : ''));
     console.log("JS: 整个导入流程执行完毕并成功。");
     window.shiguangBridge.notifyTaskCompletion();
 }
