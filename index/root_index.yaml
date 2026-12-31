@@ -1472,3 +1472,8 @@ schools:
     name: "广东松山职业技术学院"
     initial: "G"
     resource_folder: "GDSSPT"
+
+  - id: "UOH"
+    name: "红河学院"
+    initial: "H"
+    resource_folder: "UOH"
