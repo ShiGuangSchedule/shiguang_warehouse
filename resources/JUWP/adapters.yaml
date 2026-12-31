@@ -1,0 +1,17 @@
+# resources/JUWP/adapters.yaml
+adapters:
+  - adapter_id: "JUWP_01"
+    adapter_name: "江西水利电力大学教务系统"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "juwp.js"
+    import_url: "https://jiaowu.juwp.edu.cn:81/sso.jsp"
+    maintainer: "江西水利电力大学校学生会"
+    description: "江西水利电力大学强智教务系统适配（统一身份认证登录），支持自动获取学期列表、开学日期与总周数"
+
+  - adapter_id: "JUWP_02"
+    adapter_name: "江西水利电力大学教务系统(直连登录)"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "juwp.js"
+    import_url: "http://jiaowu.juwp.edu.cn:8080/jsxsd/"
+    maintainer: "江西水利电力大学校学生会"
+    description: "江西水利电力大学强智教务系统适配（教务独立账号直连登录），支持自动获取学期列表、开学日期与总周数"

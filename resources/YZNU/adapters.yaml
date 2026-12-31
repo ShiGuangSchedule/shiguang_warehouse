@@ -1,0 +1,8 @@
+adapters:
+  - adapter_id: "YZNU_01"
+    adapter_name: "长江师范学院教学一体化服务平台"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "yznu_01.js"
+    import_url: "https://jwxt.yznu.edu.cn/jsxsd/framework/xsMain.jsp"
+    maintainer: "RunRunxka"
+    description: "登录教务系统后即可点击导入，选择学期，自动获取全部周次和开学日期。将替换目标课表的配置、作息和全部课程。"

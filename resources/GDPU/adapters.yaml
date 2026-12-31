@@ -4,6 +4,6 @@ adapters:
     adapter_name: "广东药科大学正方教务"
     category: "BACHELOR_AND_ASSOCIATE"
     asset_js_path: "gdpu_01.js"
-    import_url: "https://webvpn.gdpu.edu.cn/https/77726476706e69737468656265737421f3f652d220347845300d8db9d6562d/lyuapServer/login?service=https%3A%2F%2Fjwsys.gdpu.edu.cn%2Fsso%2Flyiotlogin"
+    import_url: "https://cas.gdpu.edu.cn/lyuapServer/login?service=https%3A%2F%2Fjwsys.gdpu.edu.cn%2Fsso%2Flyiotlogin"
     maintainer: "morangsu"
     description: "GDPU本校维护，登录本科教务系统后停留在任意页面即可导入，支持选择学年学期，自动获取开学日期与作息时间"

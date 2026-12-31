@@ -1073,8 +1073,13 @@ schools:
     initial: "H"
     resource_folder: "HPU"
 
-  - id: "CQEPC"
+  - id: "CQHT"
     name: "重庆航天职业技术学院"
+    initial: "C"
+    resource_folder: "CQHT"
+
+  - id: "CQEPC"
+    name: "重庆电力高等专科学校"
     initial: "C"
     resource_folder: "CQEPC"
 
@@ -1408,6 +1413,11 @@ schools:
     initial: "G"
     resource_folder: "GXSTNU"
 
+  - id: "GZPYP"
+    name: "广州职业技术大学"
+    initial: "G"
+    resource_folder: "GZPYP"
+
   - id: "HUWAI"
     name: "湖南外国语职业学院"
     initial: "H"
@@ -1432,3 +1442,33 @@ schools:
     name: "西华师范大学"
     initial: "X"
     resource_folder: "CWNU"
+
+  - id: "YLNU"
+    name: "伊犁师范大学"
+    initial: "Y"
+    resource_folder: "YLNU"
+
+  - id: "YZPC"
+    name: "扬州职业技术大学"
+    initial: "Y"
+    resource_folder: "YZPC"
+
+  - id: "JUWP"
+    name: "江西水利电力大学"
+    initial: "J"
+    resource_folder: "JUWP"
+
+  - id: "YZNU"
+    name: "长江师范学院"
+    initial: "C"
+    resource_folder: "YZNU"
+
+  - id: "UCASS"
+    name: "中国社会科学院大学"
+    initial: "Z"
+    resource_folder: "UCASS"
+
+  - id: "GDSSPT"
+    name: "广东松山职业技术学院"
+    initial: "G"
+    resource_folder: "GDSSPT"

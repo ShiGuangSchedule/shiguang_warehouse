@@ -2,11 +2,11 @@ const getStudentId = () => document.querySelector('.trigger-user-name')?.innerTe
 
 const checkLogin = () => window.location.hostname === 'my.cqu.edu.cn' && getStudentId() !== undefined;
 
-const getAccessToken = () => localStorage.getItem('cqu_edu_ACCESS_TOKEN')?.replaceAll('"', '');
+const getAccessToken = () => localStorage.getItem('workspace_auth_ACCESS_TOKEN')?.replaceAll('"', '');
 
 const formatTime = (time) => time?.match(/(\d{1,2}):(\d{2})/)?.slice(1, 3).map((s) => s.padStart(2, '0')).join(':');
 
-const baseFetch = async (endpoint, accessToken, method, body, description) => {
+const baseFetch = async (endpoint, accessToken, method, body, description, silent = false) => {
     const response = await fetch(
         `https://my.cqu.edu.cn/api/${endpoint}`,
         {
@@ -20,7 +20,9 @@ const baseFetch = async (endpoint, accessToken, method, body, description) => {
         }
     );
     if (!response.ok) {
-        window.shiguangBridge.showToast(`获取${description}失败，请退出重试`);
+        if (!silent) {
+            window.shiguangBridge.showToast(`获取${description}失败，请退出重试`);
+        }
         throw new Error(`获取${description}失败: ${response.status} ${response.statusText}`);
     }
     return await response.json();
@@ -28,15 +30,21 @@ const baseFetch = async (endpoint, accessToken, method, body, description) => {
 
 const getTermId = async (accessToken) => (await baseFetch('resourceapi/session/info-detail', accessToken, 'GET', null, '学期信息')).curSessionId;
 
-const getStartDate = async (termId, accessToken) => new Date((await baseFetch(`resourceapi/session/info/${termId}`, accessToken, 'GET', null, '学期详情')).data.beginDate).toLocaleDateString('sv-SE');
+const getStartDate = async (termId, accessToken) => new Date((await baseFetch(`resourceapi/session/info/${termId}`, accessToken, 'GET', null, '学期详情')).data.beginDate).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
 
 const getMaxWeek = async (termId, accessToken) => (await baseFetch(`timetable/course/maxWeek/${termId}`, accessToken, 'GET', null, '最大周数')).data;
 
-const getTimeSlots = async (accessToken) => (await baseFetch('workspace/time-pattern/session-time-pattern', accessToken, 'GET', null, '时间段配置')).data.classPeriodVOS;
+const getTimeSlots = async (accessToken) => (await baseFetch('workspace/time-pattern/session-time-pattern', accessToken, 'GET', null, '时间段配置'))?.data?.classPeriodVOS ?? [];
 
-const getSchedule = async (termId, accessToken, studentId) => (await baseFetch(`timetable/class/timetable/student/my-table-detail?sessionId=${termId}`, accessToken, 'POST', JSON.stringify([studentId]), '课程表')).classTimetableVOList;
+const getSchedule = async (termId, accessToken, studentId) => (await baseFetch(`timetable/class/timetable/student/my-table-detail?sessionId=${termId}`, accessToken, 'POST', JSON.stringify([studentId]), '课程表'))?.classTimetableVOList ?? [];
 
-const getExams = async (accessToken) => (await baseFetch('exam/examTask/get-student-exam-list', accessToken, 'GET', null, '考试列表')).data.content;
+const getExams = async (accessToken) => {
+    try {
+        return (await baseFetch('exam/examTask/get-student-exam-list', accessToken, 'GET', null, '考试列表', true))?.data?.content ?? [];
+    } catch {
+        return [];
+    }
+};
 
 const parseCourse = (course) => {
     const day = Number(course.weekDay);
@@ -70,26 +78,44 @@ const parseCourse = (course) => {
 };
 
 const parseExams = (termId, exams) => (exams ?? [])
-    .filter(exam => String(exam.sessionId) === String(termId) && exam.week && exam.weekDay && exam.startTime && exam.endTime)
-    .map(exam => ({
-        name: `[考试] ${exam.courseName ?? ''}`,
-        teacher: [...(exam.simpleChiefinvigilatorVOS ?? []), ...(exam.simpleAssistantInviVOS ?? [])].map(i => i.instructor).filter(Boolean).join(','),
-        position: [exam.roomName, exam.seatNum ? `${exam.seatNum}号座` : ''].filter(Boolean).join(' '),
-        day: Number(exam.weekDay),
-        weeks: [Number(exam.week)],
-        isCustomTime: true,
-        customStartTime: formatTime(exam.startTime),
-        customEndTime: formatTime(exam.endTime),
-    }));
+    .map(exam => {
+        const week = Number(exam.week);
+        const day = Number(exam.weekDay);
+        const customStartTime = formatTime(exam.startTime);
+        const customEndTime = formatTime(exam.endTime);
+        if (
+            String(exam.sessionId) !== String(termId) ||
+            !Number.isFinite(week) || week <= 0 ||
+            !Number.isFinite(day) || day <= 0 ||
+            !customStartTime || !customEndTime
+        ) {
+            return null;
+        }
+        return {
+            name: `[考试] ${exam.courseName ?? ''}`,
+            teacher: [...(exam.simpleChiefinvigilatorVOS ?? []), ...(exam.simpleAssistantInviVOS ?? [])].map(i => i.instructor).filter(Boolean).join(','),
+            position: [exam.roomName, exam.seatNum ? `${exam.seatNum}号座` : ''].filter(Boolean).join(' '),
+            day,
+            weeks: [week],
+            isCustomTime: true,
+            customStartTime,
+            customEndTime,
+        };
+    })
+    .filter(Boolean);
 
 const parseSchedule = (termId, startDate, maxWeek, timeSlots, schedule, exams) => {
     const courses = [...(schedule ?? []).flatMap(parseCourse), ...parseExams(termId, exams)];
+    const parsedMaxWeek = Number(maxWeek);
     return {
         courseConfig: {
             semesterStartDate: startDate,
-            semesterTotalWeeks: Math.max(maxWeek ?? 0, ...courses.flatMap(c => c.weeks)),
+            semesterTotalWeeks: Math.max(
+                Number.isFinite(parsedMaxWeek) ? parsedMaxWeek : 0,
+                ...courses.flatMap(c => c.weeks).filter(Number.isFinite)
+            ),
         },
-        timeSlots: timeSlots.map((timeSlot, index) => ({
+        timeSlots: (timeSlots ?? []).map((timeSlot, index) => ({
             number: timeSlot.periodOrder ?? index + 1,
             startTime: formatTime(timeSlot.startTime) ?? '',
             endTime: formatTime(timeSlot.endTime) ?? '',

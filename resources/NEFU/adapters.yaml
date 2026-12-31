@@ -1,8 +1,16 @@
 adapters:
+  - adapter_id: "NEFU_02"
+    adapter_name: "东北林业大学本部本科生院（SSO直连）"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "nefu.js"
+    import_url: "https://jwxt.nefu.edu.cn/jsxsd/sso.jsp"
+    maintainer: "Chr0n0stasis & StarryHui"
+    description: "本部本科个人课表（通过统一身份认证 SSO 直连，校内外均可访问）。登录后选择学期导入，保留原有作息和学期设置。"
+
   - adapter_id: "NEFU_01"
-    adapter_name: "东北林业大学本部本科生院"
+    adapter_name: "东北林业大学本部本科生院（WebVPN）"
     category: "BACHELOR_AND_ASSOCIATE"
     asset_js_path: "nefu.js"
     import_url: "https://jwxt-443.webvpn.nefu.edu.cn/"
     maintainer: "Chr0n0stasis"
-    description: "本部本科个人课表。登录后选择学期导入，保留原有作息和学期设置。"
+    description: "本部本科个人课表（WebVPN 备用入口）。登录后选择学期导入，保留原有作息和学期设置。"

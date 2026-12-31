@@ -1,0 +1,9 @@
+# resources/YZPC/adapters.yaml
+adapters:
+  - adapter_id: "YZPC_01"
+    adapter_name: "扬州职业技术大学教务系统"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "yzpc.js"
+    import_url: "https://jw.yzpc.edu.cn/eams/localLogin.action"
+    maintainer: "LunaShiori"
+    description: "登录页默认进入「平台登录」（统一身份认证）入口，本校手机端用统一身份认证登录更稳定；登录后点「执行导入」即可，无需手动打开课表页面。自动识别瘦西湖/高邮湖校区作息、支持选择学期、同步开学日期与总周数，并还原崇思楼第 3-5 节的特殊上下课时间；停课记录会自动跳过。"

@@ -68,6 +68,24 @@
         return String(name || "").replace(/\([\d.]+\)\s*$/, "").trim();
     }
 
+    // 从课表页面的课程列表读取课程序号对应的学分
+    function parseCreditMap(courseHtml) {
+        const doc = new DOMParser().parseFromString(courseHtml, "text/html");
+        const credits = new Map();
+        for (const table of doc.querySelectorAll("table")) {
+            const headers = Array.from(table.rows[0]?.cells || []).map((cell) => cell.textContent.trim());
+            const creditIndex = headers.indexOf("学分");
+            const sequenceIndex = headers.indexOf("课程序号");
+            if (creditIndex < 0 || sequenceIndex < 0) continue;
+            for (const row of table.rows) {
+                const sequence = row.cells[sequenceIndex]?.textContent.trim();
+                const text = row.cells[creditIndex]?.textContent.trim();
+                if (sequence && /^\d+(?:\.\d+)?$/.test(text || "")) credits.set(sequence, Number(text));
+            }
+        }
+        return credits;
+    }
+
     // 解析周次位图字符串
     function parseValidWeeksBitmap(bitmap) {
         if (!bitmap || typeof bitmap !== "string") return [];
@@ -188,6 +206,7 @@
         const unitCount = unitCountMatch ? parseInt(unitCountMatch[1], 10) : 0;
         if (!Number.isInteger(unitCount) || unitCount <= 0) return [];
         const courses = [];
+        const creditMap = parseCreditMap(text);
         const activities = [];
         const activityRe = /\bactivity\s*=\s*new\s+TaskActivity\s*\(/g;
         let match;
@@ -208,6 +227,7 @@
                 teacher = resolved || "";
             }
             const name = cleanCourseName(unquoteJsLiteral(args[3]));
+            const courseSeq = (unquoteJsLiteral(args[2]).match(/\((\d+)\)\s*$/) || [])[1];
             const position = unquoteJsLiteral(args[5]);
             const weekBitmap = unquoteJsLiteral(args[6]);
             const weeks = normalizeWeeks(parseValidWeeksBitmap(weekBitmap));
@@ -231,7 +251,8 @@
                     day,
                     startSection: section,
                     endSection: section,
-                    weeks
+                    weeks,
+                    credit: creditMap.get(courseSeq)
                 });
             }
         }
