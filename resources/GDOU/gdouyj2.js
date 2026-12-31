@@ -2,7 +2,7 @@
  * 广东海洋大学阳江校区教务适配（备用通道）
  * @date 2026-9-12
  * @author Yihe-ng，海大百事通
- * @version 1.0
+ * @version 1.1
  *
  * 教务系统不可用时的备用通道：数据取自教学质量综合评价系统（jxpj.gdou.edu.cn），
  * 校内外均可直连，无需 VPN 或校园网。
@@ -426,89 +426,58 @@ function toCourseKey(course) {
 
 /**
  * 节次与周次合并去重。
- * 取自官方 wiki《课程合并与去重函数》的参考实现，未作改动；
+ * 按周展开后合并节次，并保留阳江特殊作息边界；
  * 用于把服务端可能返回的「逐节」或「分段周次」记录归一为连续区间。
  */
 function mergeAndDistinctCourses(courses) {
-    if (!Array.isArray(courses) || courses.length <= 1) return courses;
-
-    const list = courses.map(c => ({
-        ...c,
-        name: c.name || '',
-        teacher: c.teacher || '',
-        position: c.position || '',
-        weeks: Array.isArray(c.weeks) ? [...c.weeks].sort((a, b) => a - b) : []
-    }));
-
-    list.sort((a, b) =>
-        a.name.localeCompare(b.name) ||
-        a.teacher.localeCompare(b.teacher) ||
-        a.position.localeCompare(b.position) ||
-        (a.day || 0) - (b.day || 0) ||
-        a.weeks.join(',').localeCompare(b.weeks.join(',')) ||
-        (a.startSection || 0) - (b.startSection || 0)
-    );
-
-    const step1Merged = [];
-    let current = list[0];
-
-    for (let i = 1; i < list.length; i++) {
-        const next = list[i];
-
-        const isSameCourseAndWeeks =
-            current.name === next.name &&
-            current.teacher === next.teacher &&
-            current.position === next.position &&
-            current.day === next.day &&
-            current.weeks.join(',') === next.weeks.join(',');
-
-        const isContinuous = current.endSection + 1 === next.startSection;
-        const isDuplicate = current.startSection === next.startSection && current.endSection === next.endSection;
-
-        if (isSameCourseAndWeeks && isContinuous) {
-            current.endSection = next.endSection;
-        } else if (isSameCourseAndWeeks && isDuplicate) {
-            continue;
-        } else {
-            step1Merged.push(current);
-            current = next;
+    if (!Array.isArray(courses)) return courses;
+    const groups = new Map();
+    for (const course of courses) {
+        // 学分不同的记录分别保留，避免去重时任意选择其中一个值。
+        // 原本跨越特殊时间块的长课保留原有时间表达，避免新增自定义时间。
+        const crossesSpecialBlock = Boolean(course.position) && !course.position.includes('慎思楼') &&
+            course.startSection <= 3 && course.endSection >= 4 &&
+            (course.startSection < 3 || course.endSection > 4);
+        const key = JSON.stringify([course.name || '', course.teacher || '',
+            course.position || '', course.day, course.credit ?? null, crossesSpecialBlock]);
+        if (!groups.has(key)) groups.set(key, { course, weeks: new Map(), crossesSpecialBlock });
+        const group = groups.get(key);
+        for (const week of new Set(course.weeks)) {
+            if (!group.weeks.has(week)) group.weeks.set(week, new Set());
+            for (let section = course.startSection; section <= course.endSection; section++) {
+                group.weeks.get(week).add(section);
+            }
         }
     }
-    step1Merged.push(current);
-
-    step1Merged.sort((a, b) =>
-        a.name.localeCompare(b.name) ||
-        a.teacher.localeCompare(b.teacher) ||
-        a.position.localeCompare(b.position) ||
-        (a.day || 0) - (b.day || 0) ||
-        (a.startSection || 0) - (b.startSection || 0) ||
-        (a.endSection || 0) - (b.endSection || 0)
-    );
-
-    const step2Merged = [];
-    let cur = step1Merged[0];
-
-    for (let i = 1; i < step1Merged.length; i++) {
-        const nxt = step1Merged[i];
-
-        const isSameCourseAndSection =
-            cur.name === nxt.name &&
-            cur.teacher === nxt.teacher &&
-            cur.position === nxt.position &&
-            cur.day === nxt.day &&
-            cur.startSection === nxt.startSection &&
-            cur.endSection === nxt.endSection;
-
-        if (isSameCourseAndSection) {
-            cur.weeks = Array.from(new Set([...cur.weeks, ...nxt.weeks])).sort((a, b) => a - b);
-        } else {
-            step2Merged.push(cur);
-            cur = nxt;
+    const result = [];
+    for (const { course, weeks, crossesSpecialBlock } of groups.values()) {
+        const patterns = new Map();
+        for (const [week, sectionSet] of weeks) {
+            const sections = [...sectionSet].sort((a, b) => a - b);
+            // 完整的非慎思楼 3-4 节单独保留，供特殊作息处理使用。
+            const preserveSpecialBlock = !crossesSpecialBlock && Boolean(course.position) &&
+                !course.position.includes('慎思楼') && sectionSet.has(3) && sectionSet.has(4);
+            let start = sections[0];
+            for (let i = 0; i < sections.length; i++) {
+                const end = sections[i];
+                const boundary = preserveSpecialBlock && (end === 2 || end === 4);
+                if (i === sections.length - 1 || sections[i + 1] !== end + 1 || boundary) {
+                    const signature = JSON.stringify([start, end]);
+                    if (!patterns.has(signature)) {
+                        patterns.set(signature, { ...course, startSection: start,
+                            endSection: end, weeks: [] });
+                    }
+                    patterns.get(signature).weeks.push(week);
+                    start = sections[i + 1];
+                }
+            }
+        }
+        for (const item of patterns.values()) {
+            item.weeks.sort((a, b) => a - b);
+            result.push(item);
         }
     }
-    step2Merged.push(cur);
-
-    return step2Merged;
+    return result;
 }
 
 /**
@@ -751,9 +720,10 @@ async function importPresetTimeSlots() {
 
     try {
         await window.shiguangBridgePromise.savePresetTimeSlots(JSON.stringify(TimeSlots));
+        return true;
     } catch (error) {
         console.warn("JS: 预设时间段导入失败:", error);
-        showToast("预设时间段导入失败，可稍后手动设置。");
+        showToast("课程已保存，作息导入失败，请手动设置。");
     }
 }
 
@@ -855,13 +825,16 @@ async function runImportFlow() {
         if (startDate) config.semesterStartDate = startDate;
     }
 
+    for (const course of courses) {
+        for (const week of course.weeks) config.semesterTotalWeeks = Math.max(config.semesterTotalWeeks, week);
+    }
     const configSaved = await saveCourseConfig(config);
     if (!configSaved) return;
 
     const coursesSaved = await saveCourses(courses);
     if (!coursesSaved) return;
 
-    await importPresetTimeSlots();
+    if (!await importPresetTimeSlots()) return;
 
     const tip = courses.length === 1 ? "1 门课程" : `${courses.length} 个课程时段`;
     showToast(`导入完成，共 ${tip}。部分课程可能缺失，可手动补录。`);

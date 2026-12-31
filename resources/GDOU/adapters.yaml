@@ -14,7 +14,7 @@ adapters:
     asset_js_path: "gdouyj.js"
     import_url: "https://wfw.gdou.edu.cn/https://jw.gdou.edu.cn/"
     maintainer: "Yihe-ng"
-    description: "使用阳江校区错峰作息。登录前，请点右上角菜单，选择“电脑模式”。如果登录后页面显示UI异常，直接点击“执行导入”导入课表，确认学年学期后，再点一次“导入”保存课程。如有误请提交 issues"
+    description: "登录教务系统后直接点击“导入”，选择学年和学期，可同时导入考试安排。使用阳江校区错峰作息。如登录页面显示异常，请切换电脑模式。"
 
   - adapter_id: "GDOUYJ_02"
     adapter_name: "广东海洋大学阳江校区教务（备用通道）"
