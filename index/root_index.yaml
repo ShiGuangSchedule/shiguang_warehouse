@@ -83,6 +83,11 @@ schools:
     initial: "C"
     resource_folder: "CDUTCM"
 
+  - id: "CDUT"
+    name: "成都理工大学"
+    initial: "C"
+    resource_folder: "CDUT"
+
   - id: "SHZQ"
     name: "上海中侨职业技术大学"
     initial: "S"
