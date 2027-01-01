@@ -1,12 +1,12 @@
 /**
  * 广东海洋大学教务课表导入适配
  * @date 2026-12-27
- * @author Mccurtain
- * @version 2.4
+ * @author Mccurtain, Yihe-ng
+ * @version 3.0
  *
  * 特别鸣谢：
  * @mei-iem
- * @Yihe-ng
+ * @Yihe-ng(阳江校区适配)
  * 以上用户对适配提供的支持
  *
  * 入口经学校零信任反代（https://wfw.gdou.edu.cn/https://jw.gdou.edu.cn/），
@@ -17,34 +17,20 @@
 
 // ==================== 常量 ====================
 
-// 特殊作息（指定楼/室外场地作息）匹配规则：
-// 前提：节次处于特殊时间段（3-4、7-8 节，见 SPECIAL_TIME_BLOCKS）；
-// 上课地点命中以下任意一种情况即打标特殊时间：
-//   1. 楼名包含匹配（venues，如 "实验楼" 命中 "实验楼301"、"网球场（实验楼东面）"），
-//      另支持简写正则（venuePatterns，如海滨 "实"+房间号 = 实验楼简写，实506-1计算机（2）室）；
-//   2. 含方位词（东面/南面/西面/北面，如 "XX（实验楼东面）"）；
-//   3. 含运动场（"场"字，覆盖 网球场/匹克场/足球场/篮球场/田径场 等各类场地）。
-// 均未命中的其他教室（教学楼等）使用 TimeSlots 全校统一作息。
-const CAMPUS_CONFIGS = [
-    {
-        id: "huguang",
-        label: "湖光校区",
-        venues: ["广学楼", "明德楼"],
-        venuePatterns: [],
-        outdoorKeywords: []
-    },
-    {
-        id: "haibin",
-        label: "海滨校区",
-        venues: ["实验楼"],
-        venuePatterns: [{ name: "实验楼简写", pattern: /^实\d/ }],
-        // 室外场地关键词："场"通用覆盖 网球场/篮球场/排球场/匹克场/田径场 等各类场地（含简写）；
-        // 方向词覆盖 "XX（实验楼东面）" 这类括号方位写法
-        outdoorKeywords: ["场", "东面", "南面", "西面", "北面"]
-    }
+// 阳江基础作息兜底（慎思楼）
+const YangjiangTimeSlots = [
+    { number: 1, startTime: "08:10", endTime: "08:55" },
+    { number: 2, startTime: "09:05", endTime: "09:50" },
+    { number: 3, startTime: "10:20", endTime: "11:05" },
+    { number: 4, startTime: "11:15", endTime: "12:00" },
+    { number: 5, startTime: "14:30", endTime: "15:15" },
+    { number: 6, startTime: "15:20", endTime: "16:05" },
+    { number: 7, startTime: "16:20", endTime: "17:05" },
+    { number: 8, startTime: "17:10", endTime: "17:55" },
+    { number: 9, startTime: "19:30", endTime: "20:15" },
+    { number: 10, startTime: "20:25", endTime: "21:10" }
 ];
 
-// 全校统一作息时间（1-10 节），未指定特殊作息的教室使用
 const TimeSlots = [
     { number: 1, startTime: "08:10", endTime: "08:55" },
     { number: 2, startTime: "09:00", endTime: "09:45" },
@@ -56,6 +42,49 @@ const TimeSlots = [
     { number: 8, startTime: "17:20", endTime: "18:05" },
     { number: 9, startTime: "19:30", endTime: "20:15" },
     { number: 10, startTime: "20:25", endTime: "21:10" }
+];
+
+// 湖光、海滨特殊作息（指定楼/室外场地）匹配规则：
+// 前提：节次处于特殊时间段（3-4、7-8 节，见 SPECIAL_TIME_BLOCKS）；
+// 上课地点命中以下任意一种情况即打标特殊时间：
+//   1. 楼名包含匹配（venues，如 "实验楼" 命中 "实验楼301"、"网球场（实验楼东面）"），
+//      另支持简写正则（venuePatterns，如海滨 "实"+房间号 = 实验楼简写，实506-1计算机（2）室）；
+//   2. 含方位词（东面/南面/西面/北面，如 "XX（实验楼东面）"）；
+//   3. 含运动场（"场"字，覆盖 网球场/匹克场/足球场/篮球场/田径场 等各类场地）。
+// 均未命中的其他教室（教学楼等）使用对应校区的基础作息。
+const CAMPUS_CONFIGS = [
+    {
+        id: "huguang",
+        label: "湖光校区",
+        fallbackSlots: TimeSlots,
+        venues: ["广学楼", "明德楼"],
+        venuePatterns: [],
+        outdoorKeywords: []
+    },
+    {
+        id: "haibin",
+        label: "海滨校区",
+        fallbackSlots: TimeSlots,
+        venues: ["实验楼"],
+        venuePatterns: [{ name: "实验楼简写", pattern: /^实\d/ }],
+        // 室外场地关键词："场"通用覆盖 网球场/篮球场/排球场/匹克场/田径场 等各类场地（含简写）；
+        // 方向词覆盖 "XX（实验楼东面）" 这类括号方位写法
+        outdoorKeywords: ["场", "东面", "南面", "西面", "北面"]
+    },
+    {
+        id: "yangjiang",
+        label: "阳江校区",
+        campusId: "BBF8A51ACEA2144EE053768926D2788B",
+        useBuilding: true,
+        fallbackSlots: YangjiangTimeSlots,
+        requireCampusId: true,
+        venues: [],
+        venuePatterns: [{ name: "非慎思楼场地", pattern: /^(?!.*慎思楼).+/ }],
+        outdoorKeywords: [],
+        specialTimeBlocks: [
+            { startSection: 3, endSection: 4, startTime: "10:10", endTime: "11:40" }
+        ]
+    }
 ];
 
 // 指定楼/室外场地的特殊作息时间块（连堂）
@@ -74,39 +103,23 @@ const SPECIAL_TIME_BLOCKS = [
 function parseWeeks(weekStr) {
     if (!weekStr) return [];
 
-    const groups = String(weekStr).replace(/，/g, ',').split(',');
+    const groups = String(weekStr).replace(/（/g, '(').replace(/）/g, ')')
+        .replace(/周数\s*[:：]/g, '').replace(/[~～至—–]\s*第?/g, '-').split(/[,，、;；]/);
     const weeks = [];
 
     for (const group of groups) {
-        const item = group.trim();
+        const item = group.trim().replace(/第\s*/g, '').replace(/\(\s*([单双])周?\s*\)/g, '($1)');
+        if (!item) continue;
 
-        // 先尝试匹配 "起-止周"，再尝试匹配单个周次
-        // 兼容"第1-8周"、"1-8周"、"第3周"、"3周"格式
-        const rangeMatch = item.match(/第?(\d+)\s*-\s*(\d+)\s*周?/);
-        const singleMatch = item.match(/第?(\d+)\s*周?/);
-
-        let start = 0;
-        let end = 0;
-        let matched = false;
-
-        if (rangeMatch) {
-            start = Number(rangeMatch[1]);
-            end = Number(rangeMatch[2]);
-            matched = true;
-        } else if (singleMatch) {
-            start = end = Number(singleMatch[1]);
-            matched = true;
-        }
-
-        if (matched && start >= 1 && end >= start) {
-            const isOddOnly = item.includes('(单)');
-            const isEvenOnly = item.includes('(双)');
-
-            for (let w = start; w <= end; w++) {
-                if (isOddOnly && w % 2 === 0) continue; // 单周：跳过偶数周
-                if (isEvenOnly && w % 2 !== 0) continue; // 双周：跳过奇数周
-                weeks.push(w);
-            }
+        const match = item.match(/^(\d+)(?:\s*-\s*(\d+))?\s*周?\s*(?:\(([单双])\))?$/);
+        if (!match) return [];
+        const start = Number(match[1]);
+        const end = Number(match[2] || match[1]);
+        if (start < 1 || end < start || !Number.isSafeInteger(end)) return [];
+        for (let w = start; w <= end; w++) {
+            if (match[3] === '单' && w % 2 === 0) continue;
+            if (match[3] === '双' && w % 2 !== 0) continue;
+            weeks.push(w);
         }
     }
 
@@ -156,22 +169,18 @@ function normalizeCourseName(rawName) {
 function mergeAndDistinctCourses(courses) {
     if (!Array.isArray(courses) || courses.length <= 1) return courses;
 
-    // 规范化数据，周次统一排序，便于比较
-    const list = courses.map(c => ({
-        ...c,
-        name: c.name || '',
-        teacher: c.teacher || '',
-        position: c.position || '',
-        weeks: Array.isArray(c.weeks) ? [...c.weeks].sort((a, b) => a - b) : []
-    }));
+    // 按周比较，避免两段排课的周次部分重叠时重复导入。
+    const list = courses.flatMap(c => c.weeks.map(week => ({ ...c, weeks: [week] })));
 
     // 第一步：按课程、周次排序后合并连续节次，同时剔除完全重复项
     list.sort((a, b) =>
+        a._campusConfig.id.localeCompare(b._campusConfig.id) ||
         a.name.localeCompare(b.name) ||
         a.teacher.localeCompare(b.teacher) ||
         a.position.localeCompare(b.position) ||
+        (a.credit ?? 0) - (b.credit ?? 0) ||
         (a.day || 0) - (b.day || 0) ||
-        a.weeks.join(',').localeCompare(b.weeks.join(',')) ||
+        a.weeks[0] - b.weeks[0] ||
         (a.startSection || 0) - (b.startSection || 0)
     );
 
@@ -182,20 +191,23 @@ function mergeAndDistinctCourses(courses) {
         const next = list[i];
 
         const isSameCourse =
+            current._campusConfig === next._campusConfig &&
             current.name === next.name &&
             current.teacher === next.teacher &&
             current.position === next.position &&
             current.day === next.day &&
-            current.weeks.join(',') === next.weeks.join(',');
+            (current.credit == null || next.credit == null || current.credit === next.credit) &&
+            current.weeks[0] === next.weeks[0];
 
-        if (isSameCourse && current.endSection + 1 === next.startSection) {
-            // 节次紧邻，延长结束节次：1-2 节 + 3-4 节 -> 1-4 节
-            current.endSection = next.endSection;
+        // 保留特殊连堂的起止边界，避免把 1–2 与错峰的 3–4 合成 1–4。
+        const campus = current._campusConfig;
+        const boundary = isSameCourse && current.endSection + 1 === next.startSection &&
+            matchesSpecialVenue(current.position, campus) &&
+            (campus.specialTimeBlocks || SPECIAL_TIME_BLOCKS).some(block =>
+                next.startSection === block.startSection || current.endSection === block.endSection);
+        if (isSameCourse && next.startSection <= current.endSection + 1 && !boundary) {
+            current.endSection = Math.max(current.endSection, next.endSection);
             if (current.credit == null && next.credit != null) current.credit = next.credit;
-        } else if (isSameCourse && current.startSection === next.startSection && current.endSection === next.endSection) {
-            // 完全重复的记录，跳过（保留非空学分）
-            if (current.credit == null && next.credit != null) current.credit = next.credit;
-            continue;
         } else {
             step1.push(current);
             current = next;
@@ -205,9 +217,11 @@ function mergeAndDistinctCourses(courses) {
 
     // 第二步：按课程、节次排序后合并相同节次的周次
     step1.sort((a, b) =>
+        a._campusConfig.id.localeCompare(b._campusConfig.id) ||
         a.name.localeCompare(b.name) ||
         a.teacher.localeCompare(b.teacher) ||
         a.position.localeCompare(b.position) ||
+        (a.credit ?? 0) - (b.credit ?? 0) ||
         (a.day || 0) - (b.day || 0) ||
         (a.startSection || 0) - (b.startSection || 0) ||
         (a.endSection || 0) - (b.endSection || 0)
@@ -220,10 +234,12 @@ function mergeAndDistinctCourses(courses) {
         const nxt = step1[i];
 
         const isSameSection =
+            cur._campusConfig === nxt._campusConfig &&
             cur.name === nxt.name &&
             cur.teacher === nxt.teacher &&
             cur.position === nxt.position &&
             cur.day === nxt.day &&
+            (cur.credit == null || nxt.credit == null || cur.credit === nxt.credit) &&
             cur.startSection === nxt.startSection &&
             cur.endSection === nxt.endSection;
 
@@ -259,9 +275,9 @@ function matchesSpecialVenue(positionText, campusConfig) {
 }
 
 /**
- * 判断课程是否命中特殊作息（正向策略）
+ * 判断课程是否命中所在校区的特殊作息
  * 命中指定楼/室外场地的课程，在节次恰为特殊时间块（3-4/7-8 节）时打标特殊时间；
- * 其他普通教室不打标，使用 TimeSlots 全校统一作息。
+ * 其他普通教室不打标，使用对应校区的基础作息。
  * 返回对象附带 reason 判定原因，供内部诊断与本地验证脚本使用（不写入导出课程）。
  */
 function getCustomTime(position, startSection, endSection, campusConfig) {
@@ -269,7 +285,7 @@ function getCustomTime(position, startSection, endSection, campusConfig) {
     const hit = matchesSpecialVenue(positionText, campusConfig);
     if (!hit) return { marked: false, reason: 'no-block' };
 
-    const block = SPECIAL_TIME_BLOCKS.find(
+    const block = (campusConfig.specialTimeBlocks || SPECIAL_TIME_BLOCKS).find(
         b => b.startSection === startSection && b.endSection === endSection
     );
     if (block) return { marked: true, startTime: block.startTime, endTime: block.endTime, reason: `special-${hit.type}:${hit.key}` };
@@ -289,25 +305,19 @@ function parseCredit(value) {
 }
 
 /**
- * 根据单条课程的 xqmc / xqh1 字段识别所属校区配置（仅匹配湖光 / 海滨）
+ * 根据单条课程的 xqmc / xqh1 字段识别所属校区配置（湖光 / 海滨 / 阳江）
  */
 function detectCampusConfigFromCourse(rawCourse) {
     if (!rawCourse || typeof rawCourse !== 'object') return null;
-    const campusText = `${rawCourse.xqmc == null ? '' : rawCourse.xqmc} ${rawCourse.xqh1 == null ? '' : rawCourse.xqh1}`;
-    if (!campusText.trim()) return null;
-
-    if (campusText.includes('湖光')) {
-        return CAMPUS_CONFIGS.find(item => item.id === 'huguang') || null;
-    }
-    if (campusText.includes('海滨')) {
-        return CAMPUS_CONFIGS.find(item => item.id === 'haibin') || null;
-    }
-    return null;
+    const campusText = `${rawCourse.xqmc ?? ''} ${rawCourse.xqh1 ?? ''}`;
+    const campusId = String(rawCourse.xqh_id ?? '').trim();
+    return CAMPUS_CONFIGS.find(c => campusText.includes(c.label.replace(/校区$/, ''))) ||
+        CAMPUS_CONFIGS.find(c => c.campusId === campusId) || null;
 }
 
 /**
  * 统计整份课表中识别到的校区（支持单校区与跨校区混合课表）
- * 未识别到湖光/海滨时返回 null，交由调用方回退到手动选择校区
+ * 未识别到校区时返回 null，交由调用方回退到手动选择校区
  */
 function resolveCampusPlan(jsonData) {
     if (!jsonData || !Array.isArray(jsonData.kbList)) return null;
@@ -325,8 +335,7 @@ function resolveCampusPlan(jsonData) {
 
     const ranked = Array.from(counts.entries())
         .sort((a, b) => b[1] - a[1])
-        .map(([id]) => CAMPUS_CONFIGS.find(item => item.id === id))
-        .filter(Boolean);
+        .map(([id]) => CAMPUS_CONFIGS.find(item => item.id === id));
 
     return {
         defaultCampus: ranked[0],
@@ -338,12 +347,13 @@ function resolveCampusPlan(jsonData) {
 /**
  * 从 kbList 中提取出现次数最多的 xqh_id，供作息接口按校区查询
  */
-function extractPrimaryCampusId(jsonData) {
+function extractPrimaryCampusId(jsonData, campus) {
     if (!jsonData || !Array.isArray(jsonData.kbList)) return "";
 
     const counts = new Map();
     for (const raw of jsonData.kbList) {
         if (!raw || typeof raw !== 'object') continue;
+        if (campus && detectCampusConfigFromCourse(raw) !== campus) continue;
         const id = raw.xqh_id == null ? '' : String(raw.xqh_id).trim();
         if (!id) continue;
         counts.set(id, (counts.get(id) || 0) + 1);
@@ -359,15 +369,16 @@ function extractPrimaryCampusId(jsonData) {
  * 教师、教室允许为空。
  * 优先按课程自身 xqmc/xqh1 识别校区，缺失时回退到 fallbackCampusConfig。
  */
-function parseJsonData(jsonData, fallbackCampusConfig, autoDetectPerCourse = true) {
+function parseJsonData(jsonData, fallbackCampusConfig, autoDetectPerCourse, otherSlots) {
     if (!jsonData || !Array.isArray(jsonData.kbList)) return [];
 
     const courses = [];
 
     for (const raw of jsonData.kbList) {
         if (!raw || typeof raw !== 'object') continue;
-        if (!raw.kcmc || raw.xqj == null || raw.jcs == null || raw.zcd == null) continue;
+        if (!String(raw.kcmc ?? "").trim() || raw.xqj == null || raw.jcs == null || raw.zcd == null) continue;
 
+        const courseCampusConfig = (autoDetectPerCourse && detectCampusConfigFromCourse(raw)) || fallbackCampusConfig;
         const weeks = parseWeeks(raw.zcd);
         if (weeks.length === 0) continue;
 
@@ -377,10 +388,10 @@ function parseJsonData(jsonData, fallbackCampusConfig, autoDetectPerCourse = tru
         const day = Number(raw.xqj); // 1=周一 ... 7=周日
         if (isNaN(day) || day < 1 || day > 7) continue;
 
-        // 直接基于原始接口字段 cdmc 构造课程位置
-        const position = raw.cdmc == null ? '' : String(raw.cdmc).trim();
+        const building = courseCampusConfig.useBuilding ? String(raw.lh ?? '').trim() : '';
+        const room = String(raw.cdmc ?? '').trim();
+        const position = building && !room.includes(building) ? (building + ' ' + room).trim() : room;
         const credit = parseCredit(raw.xf);
-        const courseCampusConfig = (autoDetectPerCourse && detectCampusConfigFromCourse(raw)) || fallbackCampusConfig;
 
         const course = {
             name: normalizeCourseName(raw.kcmc),
@@ -396,33 +407,29 @@ function parseJsonData(jsonData, fallbackCampusConfig, autoDetectPerCourse = tru
             course.credit = credit;
         }
 
-        // 边解析边判断：直接对原始教室字段 cdmc 判断是否命中特殊作息，
-        // 命中则在写入课程对象的同时打好 isCustomTime 标记，App 将优先显示自定义时间
-        const customTime = getCustomTime(position, course.startSection, course.endSection, courseCampusConfig);
-        if (customTime.marked) {
-            course.isCustomTime = true;
-            course.customStartTime = customTime.startTime;
-            course.customEndTime = customTime.endTime;
-        }
-
         courses.push(course);
     }
 
+    const skipped = jsonData.kbList.length - courses.length;
+    if (skipped) window.shiguangBridge.showToast(`已跳过 ${skipped} 条未排课或信息不完整的记录，请核对课表。`);
     const mergedCourses = mergeAndDistinctCourses(courses);
 
-    // 合并可能改变节次区间（如 1-2 节 + 3-4 节 -> 1-4 节），对已打标课程做最终校验：
-    // 合并后的区间不再精确命中特殊时间块时，撤销打标，避免特殊时间被错误扩散
+    // 在合并后按最终节次匹配一次特殊作息。
     return mergedCourses.map(course => {
         const campusForCourse = course._campusConfig || fallbackCampusConfig;
         const cleaned = { ...course };
         delete cleaned._campusConfig;
 
-        if (!cleaned.isCustomTime) return cleaned;
+        // 一张课表只能保存一套基础作息。跨阳江时为另一套作息逐课写入时间。
         const customTime = getCustomTime(cleaned.position, cleaned.startSection, cleaned.endSection, campusForCourse);
-        if (!customTime.marked) {
-            delete cleaned.isCustomTime;
-            delete cleaned.customStartTime;
-            delete cleaned.customEndTime;
+        if (customTime.marked) {
+            cleaned.isCustomTime = true;
+            cleaned.customStartTime = customTime.startTime;
+            cleaned.customEndTime = customTime.endTime;
+        } else if (otherSlots && campusForCourse.fallbackSlots !== fallbackCampusConfig.fallbackSlots) {
+            cleaned.isCustomTime = true;
+            cleaned.customStartTime = otherSlots[cleaned.startSection - 1]?.startTime;
+            cleaned.customEndTime = otherSlots[cleaned.endSection - 1]?.endTime;
         }
         return cleaned;
     });
@@ -768,15 +775,18 @@ function normalizeFetchedTimeSlots(rows) {
 
 /**
  * 从正方 /kbcx/xskbcx_cxRjc.html 动态获取基础作息时间
- * 优先传 kbList 中提取的 xqh_id；若失败或为空数组则回退传空串。
+ * 阳江仅使用明确校区编号，其他校区保留空编号重试。
  * 全程失败或校验未通过时返回 null，由调用方回退到内置 TimeSlots。
  */
-async function fetchTimeSlots(academicYear, semesterCode, xqhId) {
+async function fetchTimeSlots(academicYear, semesterCode, xqhId, campus) {
     const url = buildScheduleUrl("xskbcx_cxRjc.html", "gnmkdm=N2151");
-    const candidateIds = xqhId ? [String(xqhId).trim(), ""] : [""];
+    if (campus.requireCampusId && !xqhId) return null;
+    const candidateIds = campus.requireCampusId ? [xqhId] : [xqhId, ""];
 
     for (const id of [...new Set(candidateIds)]) {
         const body = `xnm=${encodeURIComponent(academicYear)}&xqm=${encodeURIComponent(semesterCode)}&xqh_id=${encodeURIComponent(id)}`;
+        const controller = typeof AbortController === "function" ? new AbortController() : null;
+        const timeout = controller && setTimeout(() => controller.abort(), 15000);
         try {
             const response = await fetch(url, {
                 method: "POST",
@@ -786,7 +796,8 @@ async function fetchTimeSlots(academicYear, semesterCode, xqhId) {
                     "x-requested-with": "XMLHttpRequest"
                 },
                 body,
-                credentials: "include"
+                credentials: "include",
+                signal: controller ? controller.signal : undefined
             });
 
             if (!response.ok) continue;
@@ -800,9 +811,11 @@ async function fetchTimeSlots(academicYear, semesterCode, xqhId) {
             }
 
             const slots = normalizeFetchedTimeSlots(json);
-            if (slots) return slots;
+            if (slots && (!campus.requireCampusId || slots.length >= campus.fallbackSlots.length)) return slots;
         } catch (e) {
             continue;
+        } finally {
+            clearTimeout(timeout);
         }
     }
 
@@ -887,7 +900,8 @@ function resolveExamWeekAndDay(examDateStr, semesterStartDate) {
     const parseUtc = str => {
         const m = String(str || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
         if (!m) return null;
-        return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        return new Date(ms).toISOString().slice(0, 10) === str ? ms : null;
     };
 
     const examMs = parseUtc(examDateStr);
@@ -932,7 +946,7 @@ function parseExamItemsToCourses(items, semesterStartDate) {
 
         const room = String(raw.cdmc || raw.cdxqmc || "").trim();
         const seat = String(raw.zwh || raw.zwxh || "").trim();
-        const position = [room, seat ? `${seat}号座` : ""].filter(Boolean).join(" ");
+        const position = seat ? `${room} ${seat}号座`.trim() : room;
         const examLabel = String(raw.ksmc || raw.ksxz || "").trim();
         const teacher = examLabel && examLabel !== subject ? examLabel : "";
 
@@ -968,6 +982,8 @@ async function fetchExamsAsCourses(academicYear, semesterCode, semesterStartDate
     const pageSize = 100;
     const maxPages = 5;
     const allItems = [];
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timeout = controller && setTimeout(() => controller.abort(), 15000);
 
     try {
         for (let page = 1; page <= maxPages; page++) {
@@ -993,7 +1009,8 @@ async function fetchExamsAsCourses(academicYear, semesterCode, semesterStartDate
                     "x-requested-with": "XMLHttpRequest"
                 },
                 body,
-                credentials: "include"
+                credentials: "include",
+                signal: controller ? controller.signal : undefined
             });
 
             if (!response.ok) return null;
@@ -1015,13 +1032,19 @@ async function fetchExamsAsCourses(academicYear, semesterCode, semesterStartDate
                 ? Number(String(totalRaw).trim())
                 : 0;
 
-            if (jsonData.items.length < pageSize) break;
-            if (total > 0 && allItems.length >= total) break;
+            if (total ? allItems.length >= total : jsonData.items.length < pageSize) break;
+            if (!jsonData.items.length || page === maxPages) return null;
         }
 
-        return parseExamItemsToCourses(allItems, semesterStartDate);
+        const exams = parseExamItemsToCourses(allItems, semesterStartDate);
+        if (exams.length < allItems.length) {
+            window.shiguangBridge.showToast("部分考试记录重复或信息不完整，请核对考试安排。");
+        }
+        return exams;
     } catch (e) {
         return null;
+    } finally {
+        clearTimeout(timeout);
     }
 }
 
@@ -1118,9 +1141,9 @@ async function saveCourses(courses) {
 /**
  * 将预设作息时间导入 App（优先动态接口返回值，失败回退内置 TimeSlots）
  */
-async function importPresetTimeSlots(timeSlots) {
+async function importPresetTimeSlots(timeSlots, fallbackSlots) {
     const usedFallback = !Array.isArray(timeSlots) || timeSlots.length === 0;
-    const finalTimeSlots = usedFallback ? TimeSlots : timeSlots;
+    const finalTimeSlots = usedFallback ? fallbackSlots : timeSlots;
 
     if (finalTimeSlots.length === 0) {
         window.shiguangBridge.showToast("警告：时间段为空，未导入时间段信息。");
@@ -1134,8 +1157,10 @@ async function importPresetTimeSlots(timeSlots) {
                 ? "未获取到教务作息，已使用内置预设时间段导入。"
                 : "已从教务系统动态导入作息时间！"
         );
+        return true;
     } catch (error) {
-        window.shiguangBridge.showToast("导入时间段失败: " + error.message);
+        window.shiguangBridge.showToast("课程已保存，作息导入失败，请手动设置。");
+        return false;
     }
 }
 
@@ -1163,11 +1188,7 @@ async function runImportFlow() {
     if (payload === null) return;
     const { jsonData, semesterInfo } = payload;
 
-    // 4. 基于 kbList 里的 xqh_id 并行拉取动态作息时间（失败时后续自动回退内置 TimeSlots）
-    const primaryCampusId = extractPrimaryCampusId(jsonData);
-    const timeSlotsPromise = fetchTimeSlots(selection.academicYear, selection.semesterCode, primaryCampusId);
-
-    // 5. 自动识别校区；未识别到湖光/海滨时回退到手动选择
+    // 4. 未识别校区时回退到手动选择
     const campusPlan = resolveCampusPlan(jsonData);
     let fallbackCampusConfig;
     let autoDetectPerCourse = false;
@@ -1190,8 +1211,21 @@ async function runImportFlow() {
         }
     }
 
+    // 5. 阳江不能使用空校区编号返回的默认作息。
+    const otherCampus = campusPlan?.detectedCampuses.find(c => c.fallbackSlots !== fallbackCampusConfig.fallbackSlots);
+    const loadSlots = campus => fetchTimeSlots(selection.academicYear, selection.semesterCode,
+        extractPrimaryCampusId(jsonData, otherCampus ? campus : null), campus);
+    const [fetchedTimeSlots, secondary] = await Promise.all([
+        loadSlots(fallbackCampusConfig), otherCampus ? loadSlots(otherCampus) : null
+    ]);
+    const otherSlots = otherCampus && (secondary || otherCampus.fallbackSlots);
+
     // 6. 解析课程（含学分与特殊作息打标）
-    const courses = parseJsonData(jsonData, fallbackCampusConfig, autoDetectPerCourse);
+    const courses = parseJsonData(jsonData, fallbackCampusConfig, autoDetectPerCourse, otherSlots);
+    if (courses.some(c => c.isCustomTime && (!c.customStartTime || !c.customEndTime))) {
+        window.shiguangBridge.showToast("跨校区课程节次超出作息范围，请核对后重试。");
+        return;
+    }
     if (courses.length === 0) {
         window.shiguangBridge.showToast("未解析到有效课表数据，请检查学年/学期选择或登录状态。");
         return;
@@ -1230,14 +1264,14 @@ async function runImportFlow() {
         semesterTotalWeeks: Math.max(maxWeek, semesterInfo ? semesterInfo.totalWeeks : 20)
     };
 
-    const fetchedTimeSlots = await timeSlotsPromise;
-
     // 8. 保存课程（含已勾选导入的考试）
     if (!(await saveCourses(allCourses))) return;
 
+    let configSaved = false;
     // 9. 保存课表配置（开学日期、总周数）
     try {
         await window.shiguangBridgePromise.saveCourseConfig(JSON.stringify(config));
+        configSaved = true;
         let msg = `课表配置更新成功！总周数：${config.semesterTotalWeeks}周。`;
         if (config.semesterStartDate) msg += ` 开学日期：${config.semesterStartDate}`;
         window.shiguangBridge.showToast(msg);
@@ -1246,7 +1280,7 @@ async function runImportFlow() {
     }
 
     // 10. 导入预设作息时间（动态优先，失败回退内置 TimeSlots）
-    await importPresetTimeSlots(fetchedTimeSlots);
+    if (!await importPresetTimeSlots(fetchedTimeSlots, fallbackCampusConfig.fallbackSlots) || !configSaved) return;
 
     const summary = examCourses.length > 0
         ? `导入成功，共导入 ${courses.length} 门课程和 ${examCourses.length} 场考试！`
