@@ -1,0 +1,8 @@
+adapters:
+  - adapter_id: "CDUT_01"
+    adapter_name: "成都理工大学教务系统"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "cdut.js"
+    import_url: "https://jw.cdut.edu.cn/jsxsd/"
+    maintainer: "nan-zhia"
+    description: "通过统一身份认证登录教务系统后，点击导入并选好学期，实习之类的全天课程教务系统有bug只能识别到第一节"
