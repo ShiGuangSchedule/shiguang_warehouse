@@ -1,0 +1,9 @@
+# resources/GDPI/adapters.yaml
+adapters:
+  - adapter_id: "GDPI_01"
+    adapter_name: "广东理工职业学院教务"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "gdpi.js"
+    import_url: "https://ehall.ougd.cn/"
+    maintainer: "xiaomanjun233"
+    description: "广东理工职业学院正方新版教务（jwgl.gdpi.edu.cn）。学校已关闭教务本地密码登录：请先在服务大厅用学号密码登录，进入「理工教务管理系统 → 进入服务」，打开「信息查询 → 个人课表查询」显示周课表后再导入；上课时间按学校作息自动设置，当前学期无课时会自动尝试其它学期。"

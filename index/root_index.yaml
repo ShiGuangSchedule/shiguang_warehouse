@@ -843,6 +843,11 @@ schools:
     initial: "G"
     resource_folder: "GDIT"
 
+  - id: "GDPI"
+    name: "广东理工职业学院"
+    initial: "G"
+    resource_folder: "GDPI"
+
   - id: "GUC"
     name: "吉利学院"
     initial: "J"
