@@ -1,12 +1,12 @@
 /**
  * 广东海洋大学教务课表导入适配
  * @date 2026-12-27
- * @author Mccurtain
- * @version 2.4
+ * @author Mccurtain, Yihe-ng
+ * @version 3.0
  *
  * 特别鸣谢：
  * @mei-iem
- * @Yihe-ng
+ * @Yihe-ng(阳江校区适配)
  * 以上用户对适配提供的支持
  *
  * 入口经学校零信任反代（https://wfw.gdou.edu.cn/https://jw.gdou.edu.cn/），
