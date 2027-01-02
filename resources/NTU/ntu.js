@@ -1,13 +1,15 @@
-// 南通大学拾光课程表适配脚本
-// 通过正方教务V9个人/班级课表接口获取课程，并转换为导入格式
-
-(function () {
-const WINTER_TIME_SLOTS = [
+// 南通大学正方教务 V9。个人课表和班级课表均从教务首页导入。
+// 南通大学教学作息时间表 https://www.ntu.edu.cn/2018/0228/c763a35845/page.htm
+const durations = { defaultClassDuration: 40, defaultBreakDuration: 10 };
+const morning = [
     { number: 1, startTime: "07:50", endTime: "08:30" },
     { number: 2, startTime: "08:40", endTime: "09:20" },
     { number: 3, startTime: "09:35", endTime: "10:15" },
     { number: 4, startTime: "10:30", endTime: "11:10" },
-    { number: 5, startTime: "11:20", endTime: "12:00" },
+    { number: 5, startTime: "11:20", endTime: "12:00" }
+];
+const winter = [
+    ...morning,
     { number: 6, startTime: "13:30", endTime: "14:10" },
     { number: 7, startTime: "14:20", endTime: "15:00" },
     { number: 8, startTime: "15:20", endTime: "16:00" },
@@ -16,13 +18,8 @@ const WINTER_TIME_SLOTS = [
     { number: 11, startTime: "19:20", endTime: "20:00" },
     { number: 12, startTime: "20:10", endTime: "20:50" }
 ];
-
-const SUMMER_TIME_SLOTS = [
-    { number: 1, startTime: "07:50", endTime: "08:30" },
-    { number: 2, startTime: "08:40", endTime: "09:20" },
-    { number: 3, startTime: "09:35", endTime: "10:15" },
-    { number: 4, startTime: "10:30", endTime: "11:10" },
-    { number: 5, startTime: "11:20", endTime: "12:00" },
+const summer = [
+    ...morning,
     { number: 6, startTime: "14:00", endTime: "14:40" },
     { number: 7, startTime: "14:50", endTime: "15:30" },
     { number: 8, startTime: "15:50", endTime: "16:30" },
@@ -32,224 +29,283 @@ const SUMMER_TIME_SLOTS = [
     { number: 12, startTime: "20:40", endTime: "21:20" }
 ];
 
-function parseSections(value) {
-    const numbers = String(value || "").match(/\d+/g);
-    if (!numbers || numbers.length === 0) return null;
-    const startSection = Number(numbers[0]);
-    const endSection = Number(numbers[numbers.length - 1]);
-    if (!Number.isInteger(startSection) || !Number.isInteger(endSection) || startSection < 1 || endSection < startSection) return null;
-    return { startSection, endSection };
-}
+// 按所选学期覆盖的日期生成规则。拾光的起止日均包含在内，冬令时跨年。
+function buildSchedule(semesterStartDate, semesterTotalWeeks) {
+    const lastDay = new Date(semesterStartDate + "T00:00:00Z");
+    lastDay.setUTCDate(lastDay.getUTCDate() + semesterTotalWeeks * 7 - 1);
+    const semesterEndDate = lastDay.toISOString().slice(0, 10);
+    const publicSchedules = [];
+    /** @type {typeof winter} */
+    let baseSlots;
 
-// 将周次文本转换为周数数组
-function parseWeeks(value) {
-    const weeks = new Set();
-    String(value || "").replace(/（/g, "(").replace(/）/g, ")").split(/[，,、;]/).forEach((part) => {
-        const numbers = part.match(/\d+/g);
-        if (!numbers) return;
-        const start = Number(numbers[0]);
-        const end = Number(numbers[numbers.length - 1]);
-        const odd = part.includes("单");
-        const even = part.includes("双");
-        for (let week = start; week <= end; week += 1) {
-            if (odd && week % 2 === 0) continue;
-            if (even && week % 2 !== 0) continue;
-            weeks.add(week);
-        }
-    });
-    return [...weeks].sort((left, right) => left - right);
-}
-
-function normalizeStartDate(value) {
-    const match = String(value || "").match(/(\d{4})[-\/.年](\d{1,2})[-\/.月](\d{1,2})/);
-    if (!match) return null;
-    return `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
-}
-
-function findStartDate(value) {
-    if (!value || typeof value !== "object") return normalizeStartDate(value);
-    if (Array.isArray(value)) {
-        const firstWeek = value.find((item) => String(item?.zs) === "1" || String(item?.zsmc) === "1") || value[0];
-        return normalizeStartDate(firstWeek?.zrq || firstWeek?.zcrq || firstWeek?.rq);
-    }
-    const firstWeekDate = normalizeStartDate(value.zrq || value.zcrq || value.rq);
-    if (firstWeekDate) return firstWeekDate;
-    for (const [key, item] of Object.entries(value)) {
-        const date = item && typeof item === "object" ? findStartDate(item) : null;
-        if (date) return date;
-    }
-    return null;
-}
-
-async function fetchSemesterStartDate() {
-    const xnm = document.querySelector("#xnm")?.value;
-    const xqm = document.querySelector("#xqm")?.value;
-    if (!xnm || !xqm) {
-        console.warn("NTU semester start date: missing xnm or xqm", { xnm, xqm });
-        return null;
-    }
-    const url = new URL("/jwglxt/kbcx/xskbcxZccx_cxZcByXnxq.html?gnmkdm=N2154", window.location.origin);
-    try {
-        const response = await fetch(url.href, {
-            headers: {
-                accept: "application/json, text/javascript, */*; q=0.01",
-                "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
-                "x-requested-with": "XMLHttpRequest"
-            },
-            body: `xnm=${encodeURIComponent(xnm)}&xqm=${encodeURIComponent(xqm)}`,
-            method: "POST",
-            credentials: "include"
+    function addSeason(name, startDate, endDate, slots) {
+        if (endDate < semesterStartDate || startDate > semesterEndDate) return;
+        // 开学时的 12 节作为基础，另一套只覆盖第 6–12 节。
+        if (!baseSlots) baseSlots = slots;
+        publicSchedules.push({
+            name, startDate, endDate, ...durations,
+            timeSlots: slots === baseSlots ? [] : slots.slice(morning.length)
         });
-        const rawText = await response.text();
-        let data;
-        try {
-            data = JSON.parse(rawText);
-        } catch {
-            console.warn("NTU semester start date: response is not JSON", response.status, rawText);
-            return null;
-        }
-        console.log("NTU semester start date response:", data);
-        const startDate = findStartDate(data);
-        console.log("NTU semester start date:", startDate || "not found");
-        return startDate;
-    } catch (error) {
-        console.warn("NTU semester start date request failed:", error);
-        return null;
     }
-}
 
-// 将课程字段转换为导入协议字段
-function normalizeCourses(rawCourses) {
-    const uniqueCourses = new Map();
-    rawCourses.forEach((rawCourse) => {
-        const name = String(rawCourse.kcmc || "").replace(/[■◆▲]/g, "").trim();
-        const teacher = String(rawCourse.xm || "未知").trim() || "未知";
-        const position = String(rawCourse.cdmc || "待定").trim() || "待定";
-        const day = Number(rawCourse.xqj);
-        const sections = parseSections(rawCourse.jcs || rawCourse.jc);
-        const weeks = parseWeeks(rawCourse.zcd);
-        if (!name || !sections || !Number.isInteger(day) || day < 1 || day > 7 || weeks.length === 0) return;
-        const course = { name, teacher, position, day, startSection: sections.startSection, endSection: sections.endSection, weeks };
-        const key = [name, teacher, position, day, sections.startSection, sections.endSection, weeks.join(",")].join("|");
-        if (!uniqueCourses.has(key)) uniqueCourses.set(key, course);
-    });
-    return [...uniqueCourses.values()].sort((left, right) => left.day - right.day || left.startSection - right.startSection || left.name.localeCompare(right.name));
-}
-
-// 合并同一课程的重复节次
-function mergeAndDistinctCourses(courses) {
-    if (courses.length <= 1) return courses;
-    const list = courses.map((course) => ({ ...course, weeks: [...new Set(course.weeks)].sort((left, right) => left - right) }));
-    const sameBase = (left, right) => left.name === right.name && left.teacher === right.teacher && left.position === right.position && left.day === right.day;
-    list.sort((left, right) => left.name.localeCompare(right.name) || left.teacher.localeCompare(right.teacher) || left.position.localeCompare(right.position) || left.day - right.day || left.startSection - right.startSection);
-    const merged = [];
-    for (const course of list) {
-        const previous = merged[merged.length - 1];
-        if (previous && sameBase(previous, course) && previous.startSection === course.startSection && previous.endSection === course.endSection) {
-            previous.weeks = [...new Set([...previous.weeks, ...course.weeks])].sort((left, right) => left - right);
-        } else if (previous && sameBase(previous, course) && previous.weeks.join(",") === course.weeks.join(",") && previous.endSection + 1 === course.startSection) {
-            previous.endSection = course.endSection;
-        } else {
-            merged.push(course);
-        }
+    for (let year = Number(semesterStartDate.slice(0, 4)) - 1; year <= lastDay.getUTCFullYear(); year++) {
+        addSeason("夏令时", `${year}-05-01`, `${year}-09-30`, summer);
+        addSeason("冬令时", `${year}-10-01`, `${year + 1}-04-30`, winter);
     }
-    return merged;
+    return { baseSlots, combo: { name: "南通大学冬夏作息", publicSchedules } };
 }
 
-// 个人课表
-async function fetchApiCourses() {
-    const xnm = document.querySelector("#xnm")?.value;
-    const xqm = document.querySelector("#xqm")?.value;
-    if (!xnm || !xqm) return null;
-    const url = new URL("/jwglxt/kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151", window.location.origin);
+const PERSONAL_PAGE = "kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N2151&layout=default";
+const CLASS_PAGE = "kbdy/bjkbdy_cxBjkbdyIndex.html?gnmkdm=N214505&layout=default";
+
+// 正方页面会改写 trim（删除中间空格）和数组的 filter 回调参数。
+function textOf(value) {
+    return String(value ?? "").replace(/^\s+|\s+$/g, "");
+}
+
+async function request(path, fields) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     try {
-        const response = await fetch(url.href, {
-            method: "POST",
-            headers: { "content-type": "application/x-www-form-urlencoded;charset=UTF-8", "x-requested-with": "XMLHttpRequest" },
-            body: `xnm=${encodeURIComponent(xnm)}&xqm=${encodeURIComponent(xqm)}&kzlx=ck&xsdm=&kclbdm=`,
-            credentials: "include"
+        const response = await fetch("/jwglxt/" + path, {
+            method: fields ? "POST" : "GET",
+            credentials: "same-origin",
+            signal: controller.signal,
+            headers: fields ? { "X-Requested-With": "XMLHttpRequest", Accept: "application/json" } : {},
+            body: fields ? new URLSearchParams(fields) : undefined
         });
-        const data = await response.json();
-        console.log("NTU course API response:", data);
-        const rawCourses = data?.kbList || data?.datas?.kbList || data?.rows;
-        if (!Array.isArray(rawCourses) || !rawCourses.length) return null;
-        return mergeAndDistinctCourses(normalizeCourses(rawCourses));
-    } catch (error) {
-        console.warn("NTU course API request failed:", error);
-        return null;
-    }
-}
-
-// 班级课表
-async function fetchClassApiCourses() {
-    const pageMap = window.api?.data?.map || {};
-    const readValue = (key) => pageMap[key] ?? document.querySelector(`#${key}`)?.value ?? "";
-    const requestFields = [
-        "xnm",
-        "xqm",
-        "njdm_id",
-        "zyh_id",
-        "bh_id",
-        "tjkbzdm",
-        "tjkbzxsdm",
-        "zxszjjs"
-    ];
-    const body = new URLSearchParams();
-    requestFields.forEach((key) => {
-        const value = readValue(key);
-        if (value !== "" && value !== null && typeof value !== "undefined") body.set(key, String(value));
-    });
-    if (!body.get("xnm") || !body.get("xqm") || !body.get("bh_id")) {
-        console.warn("NTU class course API parameters are incomplete", Object.fromEntries(body));
-        return null;
-    }
-    const url = new URL("/jwglxt/kbdy/bjkbdy_cxBjKb.html", window.location.origin);
-    try {
-        const response = await fetch(url.href, {
-            method: "POST",
-            headers: { "content-type": "application/x-www-form-urlencoded;charset=UTF-8", "x-requested-with": "XMLHttpRequest" },
-            body,
-            credentials: "include"
-        });
-        const data = await response.json();
-        console.log("NTU class course API response:", data);
-        const rawCourses = data?.kbList || data?.datas?.kbList || data?.rows;
-        if (!Array.isArray(rawCourses) || !rawCourses.length) return null;
-        return mergeAndDistinctCourses(normalizeCourses(rawCourses));
-    } catch (error) {
-        console.warn("NTU class course API request failed:", error);
-        return null;
-    }
-}
-
-async function runImport() {
-    try {
-        if (!await window.shiguangBridgePromise.showAlert("南通大学课表导入", "导入前请确保已登录南通大学教务系统。", "开始导入")) return;
-        const formAction = document.querySelector("#ajaxForm")?.getAttribute("action") || "";
-        const isPersonalPage = /xskbcx_cxXskbcxIndex/i.test(formAction) || /\/kbcx\/xskbcx/i.test(window.location.pathname);
-        const pageCourses = isPersonalPage ? await fetchApiCourses() : await fetchClassApiCourses();
-        if (pageCourses?.length) {
-            const pageWeeks = pageCourses.flatMap((course) => course.weeks);
-            const semesterStartDate = await fetchSemesterStartDate();
-            if (!semesterStartDate) throw new Error("未获取到开学日期，无法判断令时");
-            const startMonth = Number(semesterStartDate.slice(5, 7));
-            if (!Number.isInteger(startMonth) || startMonth < 1 || startMonth > 12) throw new Error(`开学日期格式无效：${semesterStartDate}`);
-            const timeSlots = startMonth <= 6 ? WINTER_TIME_SLOTS : SUMMER_TIME_SLOTS;
-            const courseConfig = { semesterTotalWeeks: Math.max(19, ...pageWeeks), defaultClassDuration: 40, firstDayOfWeek: 1 };
-            courseConfig.semesterStartDate = semesterStartDate;
-            await window.shiguangBridgePromise.saveCourseConfig(JSON.stringify(courseConfig));
-            await window.shiguangBridgePromise.savePresetTimeSlots(JSON.stringify(timeSlots));
-            await window.shiguangBridgePromise.saveImportedCourses(JSON.stringify(pageCourses));
-            window.shiguangBridge.showToast(`导入成功：${pageCourses.length} 条课程安排`);
-            window.shiguangBridge.notifyTaskCompletion();
-            return;
+        if (response.status === 401 || response.status === 403 || /\/(?:login|sso|authserver)/i.test(response.url)) {
+            throw new Error("登录已失效，请重新登录教务系统。");
         }
-        window.shiguangBridge.showToast("当前页面未找到课表，请先打开个人或班级课表页面。");
+        if (!response.ok) throw new Error(`教务请求失败（HTTP ${response.status}）。`);
+        const text = await response.text();
+        if (!fields) return new DOMParser().parseFromString(text, "text/html");
+        if (/^\s*</.test(text)) throw new Error("教务返回了网页，请重新登录后再试。");
+        return JSON.parse(text);
     } catch (error) {
-        console.error("NTU adapter error", error);
+        if (error.name === "AbortError") throw new Error("教务请求超时，请检查网络后重试。");
+        if (error.name === "SyntaxError") throw new Error("教务返回的数据格式异常，请重新查询。");
+        throw error;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function choose(title, labels, initial = 0) {
+    const index = await window.shiguangBridgePromise.showSingleSelection(title, JSON.stringify(labels), initial);
+    if (index === null) return null;
+    if (!Number.isInteger(index) || index < 0 || index >= labels.length) throw new Error("选择项无效。");
+    return index;
+}
+
+async function selectTermField(page, id, title) {
+    const select = page.getElementById(id);
+    const values = [];
+    const labels = [];
+    let initial = 0;
+    for (const option of select.options) {
+        if (!option.value || option.disabled) continue;
+        if (option.selected) initial = values.length;
+        values.push(option.value);
+        const label = textOf(option.text);
+        labels.push(id === "xqm" ? `第${label}学期` : label);
+    }
+    if (!values.length) throw new Error(`教务未提供${title}列表。`);
+    const index = await choose(`选择${title}`, labels, initial);
+    return index === null ? null : values[index];
+}
+
+// 班级下拉框包含数千个选项。默认使用教务选中的班级，改查其他班级时先按名称筛选。
+async function selectClass(page) {
+    const select = page.getElementById("bh_id");
+    if (!select?.options.length) throw new Error("未获取到班级列表，请检查班级课表打印权限。");
+    const current = select.selectedOptions[0];
+    const defaultName = current?.value ? textOf(current.text) : "";
+    let tip = "可直接确认默认班级，也可输入班级名称的一部分查找。";
+    let keyword = defaultName;
+    while (true) {
+        const input = await window.shiguangBridgePromise.showPrompt("查找班级", tip, keyword);
+        if (input === null) return null;
+        keyword = textOf(input);
+        if (defaultName && keyword === defaultName) return current.value;
+        const matches = [];
+        for (const option of select.options) {
+            if (!option.value || !keyword || !option.text.includes(keyword)) continue;
+            matches.push(option);
+            if (matches.length > 50) break;
+        }
+        if (matches.length > 0 && matches.length <= 50) {
+            const index = await choose("选择班级", matches.map(option => textOf(option.text)));
+            return index === null ? null : matches[index].value;
+        }
+        tip = matches.length ? "匹配的班级超过 50 个，请补充班名。" : "未找到班级，请重新输入班名。";
+    }
+}
+
+async function fetchTimetable(page, term, classId) {
+    if (!classId) {
+        return request("kbcx/xskbcx_cxXsgrkb.html?gnmkdm=N2151", {
+            ...term, kzlx: "ck", xsdm: "", kclbdm: "", kclxdm: ""
+        });
+    }
+    // 打印页先查询目标班级的排课参数，再用同一学期的参数请求预览数据。
+    const params = { ...term, bh_id: classId };
+    const result = await request("kbdy/bjkbdy_cxBjkbdyTjkbList.html", params);
+    const row = result.items?.find(item => String(item.bh_id) === classId);
+    if (!row) throw new Error("该学期未查到所选班级的课表。");
+    const { njdm_id, zyh_id, tjkbzdm, tjkbzxsdm } = row;
+    return request("kbdy/bjkbdy_cxBjKb.html", {
+        ...params, njdm_id, zyh_id, tjkbzdm, tjkbzxsdm,
+        zxszjjs: page.getElementById("zxszjjs").checked
+    });
+}
+
+async function fetchConfig(term, lastCourseWeek) {
+    const weeks = await request("kbcx/xskbcxZccx_cxZcByXnxq.html?gnmkdm=N2154", term);
+    if (!Array.isArray(weeks) || !weeks.length) throw new Error("未获取到所选学期的校历。");
+    const first = weeks.find(row => Number(row.zs) === 1);
+    const semesterStartDate = first?.rq?.split("/")[0];
+    const date = new Date(semesterStartDate + "T00:00:00Z");
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== semesterStartDate) {
+        throw new Error("校历第 1 周的起始日期无效。");
+    }
+    let semesterTotalWeeks = lastCourseWeek;
+    for (const row of weeks) {
+        const week = Number(row.zs);
+        if (!Number.isInteger(week) || week < 1) throw new Error("校历周次无效。");
+        semesterTotalWeeks = Math.max(semesterTotalWeeks, week);
+    }
+    return { semesterStartDate, semesterTotalWeeks, firstDayOfWeek: 1, ...durations };
+}
+
+function parseNumbers(value, unit) {
+    const numbers = new Set();
+    const isWeek = unit === "周";
+    const pattern = isWeek ? /^第?(\d+)(?:-(\d+))?周(?:\(([单双])\))?$/ : /^(\d+)(?:-(\d+))?$/;
+    for (const part of textOf(value).split(",")) {
+        const match = part.match(pattern);
+        if (!match) throw new Error(`无法识别${unit}次“${value}”。`);
+        const start = Number(match[1]);
+        const end = Number(match[2] || match[1]);
+        if (start < 1 || end < start || end > (isWeek ? 53 : winter.length)) {
+            throw new Error(`${unit}次超出范围“${value}”。`);
+        }
+        for (let n = start; n <= end; n++) {
+            if (match[3] === "单" && n % 2 === 0) continue;
+            if (match[3] === "双" && n % 2 === 1) continue;
+            numbers.add(n);
+        }
+    }
+    if (!numbers.size) throw new Error(`未识别到有效${unit}次。`);
+    return numbers;
+}
+
+function parseCourses(rows) {
+    const groups = new Map();
+    let lastCourseWeek = 0;
+    for (const row of rows) {
+        const name = textOf(row.kcmc);
+        const day = Number(row.xqj);
+        if (!name || !Number.isInteger(day) || day < 1 || day > 7) {
+            throw new Error("排课记录缺少有效的课程名或星期，请核对教务课表。");
+        }
+        const sections = parseNumbers(row.jcs, "节");
+        const weeks = parseNumbers(row.zcd, "周");
+        const course = { name, day, teacher: textOf(row.xm), position: textOf(row.cdmc) };
+        const credit = Number.parseFloat(row.xf);
+        if (Number.isFinite(credit) && credit >= 0) course.credit = credit;
+
+        // 同一门课可在不同周拆分或连排，先逐周去重，避免把调课扩展到其他周。
+        const key = JSON.stringify(course);
+        if (!groups.has(key)) groups.set(key, { course, byWeek: new Map() });
+        const { byWeek } = groups.get(key);
+        for (const week of weeks) {
+            lastCourseWeek = Math.max(lastCourseWeek, week);
+            if (!byWeek.has(week)) byWeek.set(week, new Set());
+            for (const section of sections) byWeek.get(week).add(section);
+        }
+    }
+
+    const courses = [];
+    for (const { course, byWeek } of groups.values()) {
+        const ranges = new Map();
+        for (const week of [...byWeek.keys()].sort((a, b) => a - b)) {
+            const sections = byWeek.get(week);
+            for (let number = 1; number <= winter.length; number++) {
+                if (!sections.has(number)) continue;
+                const startSection = number;
+                // 不跨午休和晚饭合并。
+                while (number !== 5 && number !== 9 && sections.has(number + 1)) number++;
+                const key = `${startSection}-${number}`;
+                if (!ranges.has(key)) ranges.set(key, { ...course, startSection, endSection: number, weeks: [] });
+                ranges.get(key).weeks.push(week);
+            }
+        }
+        courses.push(...ranges.values());
+    }
+    courses.sort((a, b) => a.day - b.day || a.startSection - b.startSection);
+    return { courses, lastCourseWeek };
+}
+
+async function importTerm(data, term) {
+    const { courses, lastCourseWeek } = parseCourses(data.kbList);
+    const config = await fetchConfig(term, lastCourseWeek);
+    const schedule = buildSchedule(config.semesterStartDate, config.semesterTotalWeeks);
+    const bridge = window.shiguangBridgePromise;
+    const supportsCombo = typeof bridge.saveComboSchedule === "function";
+    let slots = schedule.baseSlots;
+    if (!supportsCombo) {
+        const index = await choose("当前版本仅支持固定作息",
+            ["冬令时（下午 13:30）", "夏令时（下午 14:00）"], slots === summer ? 1 : 0);
+        if (index === null) return;
+        slots = index === 1 ? summer : winter;
+    }
+    if (!await bridge.savePresetTimeSlots(JSON.stringify(slots))) throw new Error("基础作息保存失败。");
+    if (!await bridge.saveCourseConfig(JSON.stringify(config))) throw new Error("课表配置保存失败。");
+    if (!await bridge.saveImportedCourses(JSON.stringify(courses))) throw new Error("课程保存失败。");
+
+    // 组合作息写入成功后，宿主不再允许改写基础节次。
+    const fixed = slots === summer ? "固定夏令时" : "固定冬令时";
+    let mode = fixed;
+    if (supportsCombo) {
+        const saved = await bridge.saveComboSchedule(JSON.stringify(schedule.combo)).catch(() => false);
+        mode = saved ? "冬夏作息按日期切换" : `自动切换未生效，当前为${fixed}`;
+    }
+    const extra = data.sjkList?.length ? "，实践安排请另查教务" : "";
+    window.shiguangBridge.showToast(`已导入 ${courses.length} 条排课，${mode}${extra}。`);
+    window.shiguangBridge.notifyTaskCompletion();
+}
+
+async function runImportFlow() {
+    try {
+        if (window.location.hostname !== "tdjw.ntu.edu.cn") throw new Error("请先登录南通大学教务系统。");
+        const mode = await choose("南通大学 · 导入课表", ["个人课表", "班级课表"]);
+        if (mode === null) return;
+        const page = await request(mode === 0 ? PERSONAL_PAGE : CLASS_PAGE);
+        if (!page.getElementById("xnm") || !page.getElementById("xqm")) {
+            throw new Error("未获取到学期选项，请确认已登录并有课表查询权限。");
+        }
+        const classId = mode === 1 ? await selectClass(page) : null;
+        if (mode === 1 && classId === null) return;
+
+        // 教务可能默认选中尚未开放的下一学期，不擅自改选其他学期。
+        while (true) {
+            const xnm = await selectTermField(page, "xnm", "学年");
+            if (xnm === null) return;
+            const xqm = await selectTermField(page, "xqm", "学期");
+            if (xqm === null) return;
+            const term = { xnm, xqm };
+            const data = await fetchTimetable(page, term, classId);
+            if (!Array.isArray(data.kbList)) throw new Error("未识别到教务课表数据。");
+            if (data.kbList.length) {
+                await importTerm(data, term);
+                return;
+            }
+            if (!await window.shiguangBridgePromise.showAlert("暂无排课", "所选学期尚未开放或暂无排课。", "重选学期")) return;
+        }
+    } catch (error) {
         window.shiguangBridge.showToast(`导入失败：${error.message}`);
     }
 }
 
-runImport();
-})();
+runImportFlow();

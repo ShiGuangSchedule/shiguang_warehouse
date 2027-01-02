@@ -5,4 +5,4 @@ adapters:
     asset_js_path: "ntu.js"
     import_url: "https://tdjw.ntu.edu.cn/jwglxt/xtgl/login_slogin.html"
     maintainer: "MX703"
-    description: "南通大学正方教务V9适配。"
+    description: "登录后在教务首页点击导入，选择个人或班级课表及学期。班级课表可按班名查找。5 月 1 日起使用夏令时，10 月 1 日起使用冬令时。无固定节次的实践安排请在教务系统查看。"
