@@ -1,0 +1,9 @@
+# resources/UOH/adapters.yaml
+adapters:
+  - adapter_id: "UOH"
+    adapter_name: "红河学院教务系统"
+    category: "BACHELOR_AND_ASSOCIATE"
+    asset_js_path: "uoh.js"
+    import_url: "https://jwglxt.uoh.edu.cn/jwglxt/xtgl/login_slogin.html"
+    maintainer: "ruiRun0916"
+    description: "红河学院课表导入，请先登录教务系统（校外先经 vpn.uoh.edu.cn 进入教务系统），再点击导入！"
